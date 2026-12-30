@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="vi">
+<meta charset="utf-8">
+<title>Kiểm tra Mực Mèo</title>
+<link rel="stylesheet" href="style.css">
+<canvas hidden></canvas><pre>Đang kiểm tra…</pre>
+<script src="vendor/qrcodegen.js"></script>
+<script src="vendor/jsQR.js"></script>
+<script src="draw.js"></script>
+<script>
+const canvas = document.querySelector('canvas');
+const results = document.querySelector('pre');
+async function test() {
+  const image = new Image();
+  const fonts = await document.fonts.load('520 100px Shantell', 'Mèo Mướp');
+  if (fonts.length < 2) throw Error('Không tải được chữ viết tay tiếng Việt');
+  const next = motifPicker(() => .37);
+  const cycle = cats.map(() => next(cats));
+  if (new Set(cycle).size !== cats.length || next(cats) === cycle.at(-1)) {
+    throw Error('Dáng mèo bị lặp trước khi dùng hết bộ hoặc trùng ở hai lượt liên tiếp');
+  }
+  const extras = [...toys, ...marks];
+  const picked = extras.map(() => next(extras));
+  if (new Set(picked).size !== extras.length) throw Error('Họa tiết phụ bị lặp sớm');
+  const small = document.createElement('canvas');
+  const ctx = small.getContext('2d', {willReadFrequently: true});
+  small.width = small.height = 80;
+  ctx.lineJoin = ctx.lineCap = 'round';
+  for (const name of [...cats, ...extras]) {
+    ctx.clearRect(0, 0, 80, 80);
+    stamp(ctx, name, 40, 40, 60, .2);
+    const pixels = ctx.getImageData(0, 0, 80, 80).data;
+    let inked = 0;
+    for (let i = 3; i < pixels.length; i += 4) {
+      if (!pixels[i]) continue;
+      const x = (i >> 2) % 80, y = Math.floor(i / 320);
+      if (!x || !y || x === 79 || y === 79) throw Error(`Họa tiết tràn khung: ${name}`);
+      inked++;
+    }
+    if (!inked) throw Error(`Họa tiết trống: ${name}`);
+  }
+  for (const url of ['https://vi.wikipedia.org/wiki/Mèo', 'https://a.vn/', 'https://example.org/a?x=1&y=2#abc', 'https://example.com/' + 'x'.repeat(120), 'https://example.com/' + 'a'.repeat(390), 'https://abc.com/' + 'a'.repeat(1257)]) {
+    const size = url.length > 1000 ? 900 : url.length > 400 ? 640 : 320;
+    small.width = small.height = size;
+    let last;
+    for (let seed = 0; seed < 3; seed++) {
+      const text = ['', 'Mèo Mướp', 'Chào bạn!\nHôm nay mèo đi chơi :3'][seed];
+      if (!drawQR(canvas, url, seed, text)) throw Error(`Không quét được mẫu ${seed}: ${url}`);
+      image.src = canvas.toDataURL();
+      if (image.src === last) throw Error('Mẫu không đổi');
+      last = image.src;
+      await image.decode();
+      ctx.drawImage(image, 0, 0, size, size);
+      const result = jsQR(ctx.getImageData(0, 0, size, size).data, size, size);
+      if (result?.data !== url) throw Error(`Sai liên kết ở mẫu ${seed}: ${url}`);
+    }
+  }
+  const plain = '  Mèo Mướp\n\nmeowsmp.net  ';
+  if (!drawQR(canvas, plain, 7, 'Chữ chỉ hiện trên ảnh')) throw Error('Không quét được văn bản');
+  image.src = canvas.toDataURL();
+  await image.decode();
+  small.width = small.height = image.width;
+  ctx.drawImage(image, 0, 0);
+  if (jsQR(ctx.getImageData(0, 0, small.width, small.height).data, small.width, small.height)?.data !== plain) {
+    throw Error('Văn bản mất dấu, khoảng trắng hoặc xuống dòng');
+  }
+  const message = 'Ghé qua website của tui coi nha ^^';
+  const sample = 'https://meowsmp.net';
+  const base = new SketchCode(6, QrCode.Ecc.LOW, new Array(QrCode.getNumDataCodewords(6, QrCode.Ecc.LOW)).fill(0), 0);
+  for (const seed of [1, 7, 42]) {
+    ctx.clearRect(0, 0, small.width, small.height);
+    const {figures} = sketch(ctx, base, message, seed);
+    const right = figures.filter(b => b.cat && b.x - b.w >= 34);
+    if (right.length < 3 || right.some(b => b.y - b.h < 9 || b.y + b.h > 32)) {
+      throw Error(`Mèo bên phải bị thiếu hoặc đè lên ô định vị: ${seed}`);
+    }
+  }
+  const layout = captionLayout(canvas.getContext('2d'), message, [6, 34], 41, () => .5);
+  const sizes = layout.map(line => line.sy);
+  if (Math.min(...sizes) < .038 || Math.max(...sizes) !== Math.min(...sizes)) {
+    throw Error('Cỡ chữ quá nhỏ hoặc không đồng đều giữa các dòng');
+  }
+  if (layout.map(line => line.letters.map(l => l.char).join('')).join(' ') !== message) {
+    throw Error('Ngắt dòng làm mất chữ hoặc tách từ');
+  }
+  const drawing = drawQR(canvas, sample, 42, message);
+  if (!drawing) throw Error('Không quét được câu mẫu');
+  if (drawing.lettering.length !== layout.length || !drawing.figures.some(f => f.cat)) {
+    throw Error('Thiếu chữ hoặc hình mèo khi vẽ');
+  }
+  const pose = drawing.figures.find(f => f.cat);
+  function strokePixels(progress) {
+    ctx.clearRect(0, 0, small.width, small.height);
+    stamp(ctx, pose.name, 80, 80, 120, pose.angle, progress);
+    const data = ctx.getImageData(0, 0, 160, 160).data;
+    let count = 0;
+    for (let i = 3; i < data.length; i += 4) if (data[i]) count++;
+    return count;
+  }
+  const partial = strokePixels(.2);
+  if (!partial || partial >= strokePixels(1)) throw Error('Nét mèo không hiện dần');
+  image.src = canvas.toDataURL();
+  await image.decode();
+  small.width = small.height = 410;
+  ctx.drawImage(image, 0, 0, 410, 410);
+  if (jsQR(ctx.getImageData(0, 0, 410, 410).data, 410, 410)?.data !== sample) throw Error('Ảnh thu nhỏ sai liên kết');
+  const original = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height);
+  const painted = document.createElement('canvas');
+  paintInk(canvas, painted, '#1c3aa9');
+  const blue = painted.getContext('2d').getImageData(0, 0, painted.width, painted.height);
+  if (jsQR(blue.data, blue.width, blue.height)?.data !== sample) throw Error('Mực xanh không quét được');
+  for (let i = 0; i < blue.data.length; i += 4) {
+    const expected = 255 - (255 - Math.max(25, original.data[i])) * (255 - 28) / (255 - 25);
+    if (Math.abs(blue.data[i] - expected) > 1 || original.data[i] <= 25 && (blue.data[i + 1] !== 58 || blue.data[i + 2] !== 169)) {
+      throw Error('Đổi màu làm thay đổi hình hoặc sai màu mực');
+    }
+  }
+  const link = 'https://example.com/';
+  drawQR(canvas, link, 42, 'Mun');
+  const before = canvas.toDataURL();
+  drawQR(canvas, link, 42, 'Mướp');
+  if (before === canvas.toDataURL()) throw Error('Đổi chữ nhưng ảnh không thay đổi');
+  results.textContent = `Đạt: ${cats.length} dáng mèo, ${extras.length} họa tiết, giữ bố cục khi đổi màu, chữ Việt và 20 ảnh PNG quét đúng nội dung.`;
+}
+test().catch(error => {results.textContent = error.stack; throw error;});
+</script>
+</html>

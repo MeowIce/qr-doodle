@@ -1,0 +1,307 @@
+'use strict';
+
+const urlInput = document.querySelector('#url');
+const textInput = document.querySelector('#text');
+const mode = document.querySelector('#mode');
+let input = urlInput;
+const caption = document.querySelector('#caption');
+const count = document.querySelector('#count');
+const error = document.querySelector('#error');
+const qr = document.querySelector('#qr');
+const doodle = document.querySelector('#doodle');
+let frame, inView;
+const master = document.createElement('canvas');
+const inks = document.querySelector('#inks');
+const customInk = document.querySelector('#customInk');
+for (const swatch of inks.querySelectorAll('[type=radio]')) swatch.style.setProperty('--swatch', swatch.value);
+const statusLine = document.querySelector('#status');
+const save = document.querySelector('#save');
+const shuffle = document.querySelector('#shuffle');
+const help = document.querySelector('dialog');
+urlInput.defaultValue = 'https://meowsmp.net';
+caption.defaultValue = 'Ghé qua website của tui coi nha ^^';
+let current = '';
+let artworkSeed = null;
+const handwriting = document.fonts.load('520 100px Shantell', 'Mèo Mướp');
+let revision = 0;
+
+const language = document.querySelector('#language');
+const labels = document.querySelectorAll('[data-en]');
+for (const el of labels) el.dataset.vi = el.textContent;
+const messages = {
+  update: ['Chọn “Tạo mã QR” để cập nhật hình.', 'Select “Create QR code” to update the drawing.'],
+  empty: ['Nhập nội dung để tạo mã mới.', 'Enter a link or text to create a QR code.'],
+  tooLong: ['Nội dung quá dài ({bytes}/1273 byte UTF-8).', 'Content too long ({bytes}/1273 UTF-8 bytes).'],
+  missingText: ['Nhập văn bản để tạo mã QR.', 'Enter text to create a QR code.'],
+  invalidLink: ['Nhập địa chỉ web hợp lệ, ví dụ: https://example.com', 'Enter a valid web address, such as https://example.com.'],
+  drawing: ['Mèo đang vẽ…', 'Drawing your QR code…'],
+  retry: ['Chưa quét được. Hãy đổi mẫu hoặc rút gọn nội dung.', 'Couldn’t scan the code. Shuffle or shorten the content.'],
+  darker: ['Chưa quét được. Hãy chọn màu mực đậm hơn hoặc đổi mẫu.', 'Couldn’t scan the code. Choose darker ink or shuffle.'],
+  fullSize: ['Đã kiểm tra. Quét ảnh PNG ở kích thước gốc.', 'Verified. Scan the PNG at full size.'],
+  textOK: ['Đã quét thử, đúng văn bản.', 'Verified: the scanned text matches.'],
+  linkOK: ['Đã quét thử, đúng liên kết.', 'Verified: the scanned link matches.'],
+  paste: ['Hãy nhấn Ctrl+V hoặc chạm giữ ô nhập rồi chọn Dán.', 'Press Ctrl+V or touch and hold the field, then select Paste.']
+};
+let english = false;
+let qrDescription = '';
+function showMessage(el, key, bytes = '') {
+  el.dataset.message = key;
+  el.dataset.bytes = bytes;
+  el.textContent = key ? messages[key][english ? 1 : 0].replace('{bytes}', bytes) : '';
+}
+
+function describeQR() {
+  qr.ariaLabel = qrDescription ? (english ? 'QR code for ' : 'Mã QR cho ') + qrDescription
+    : english ? 'Sample QR code' : 'Mã QR mẫu';
+}
+
+function setLanguage(lang) {
+  english = lang === 'en';
+  document.documentElement.lang = lang;
+  document.title = english ? 'Mực Mèo — Hand-drawn cat QR codes' : 'Mực Mèo — Tạo mã QR mèo vẽ tay';
+  for (const el of labels) el.textContent = el.dataset[lang];
+  for (const button of language.children) button.setAttribute('aria-pressed', button.lang === lang);
+  for (const list of help.querySelectorAll('ol')) list.hidden = list.lang !== lang;
+  language.ariaLabel = english ? 'Language' : 'Ngôn ngữ';
+  document.querySelector('#help').ariaLabel = document.querySelector('#help span').textContent;
+  help.querySelector('.close').ariaLabel = english ? 'Close' : 'Đóng';
+  mode.ariaLabel = english ? 'QR code content' : 'Nội dung khi quét mã';
+  urlInput.ariaLabel = english ? 'Your link' : 'Liên kết của bạn';
+  urlInput.placeholder = english ? 'Paste your link here' : 'Dán liên kết của bạn vào đây';
+  textInput.ariaLabel = english ? 'Text to encode' : 'Văn bản khi quét mã';
+  textInput.placeholder = english ? 'Enter text, including line breaks' : 'Nhập văn bản, có thể xuống dòng';
+  caption.ariaLabel = english ? 'Caption on the image (optional)' : 'Chữ trên mã QR (không bắt buộc)';
+  caption.placeholder = english ? 'Caption on the image (optional)' : 'Lời nhắn trên mã (tùy chọn)';
+  const paste = document.querySelector('#paste');
+  paste.title = paste.ariaLabel = english ? 'Paste from clipboard' : 'Dán từ bộ nhớ tạm';
+  const colors = english ? ['Black', 'Blue', 'Red', 'Green', 'Purple', 'Brown', 'Custom ink color']
+    : ['Đen', 'Xanh dương', 'Đỏ', 'Xanh lá', 'Tím', 'Nâu đất', 'Chọn màu mực tùy chỉnh'];
+  inks.querySelectorAll('input').forEach((field, i) => {
+    field.ariaLabel = colors[i];
+    field.parentElement.title = colors[i] + (field === customInk ? `: ${field.value}` : '');
+  });
+  document.querySelector('.result').ariaLabel = english ? 'Your QR code' : 'Mã QR của bạn';
+  document.querySelector('footer').firstChild.data = english ? 'Created by ' : 'Tác giả: ';
+  document.querySelector('footer a').ariaLabel = english ? 'MeowIce on GitHub (opens in a new tab)' : 'MeowIce trên GitHub (mở tab mới)';
+  describeQR();
+  for (const el of [statusLine, error]) showMessage(el, el.dataset.message || '', el.dataset.bytes);
+}
+
+function preferredLanguage() {
+  try {
+    const saved = localStorage.getItem('muc-meo.language');
+    if (saved === 'vi' || saved === 'en') return saved;
+  } catch { /* Local files may not have storage access. */ }
+  for (const locale of navigator.languages?.length ? navigator.languages : [navigator.language]) {
+    const lang = locale.split('-')[0].toLowerCase();
+    if (lang === 'vi' || lang === 'en') return lang;
+  }
+  return 'en';
+}
+setLanguage(preferredLanguage());
+language.onclick = event => {
+  const button = event.target.closest('button');
+  if (!button || button.lang === document.documentElement.lang) return;
+  setLanguage(button.lang);
+  try {
+    localStorage.setItem('muc-meo.language', button.lang);
+  } catch { /* Keep the current language for this page. */ }
+};
+
+function getLink(text) {
+  const raw = text.trim();
+  if (!raw || /[\s\\]/.test(raw)) return null;
+  const link = /^https?:\/\//i.test(raw) ? raw : 'https://' + raw;
+  let parsed;
+  try {
+    parsed = new URL(link);
+  } catch {
+    return null;
+  }
+  if (!parsed.hostname.includes('.') || parsed.username || parsed.password || !/^https?:\/\/[^/?#]+/i.test(link)) return null;
+  return link;
+}
+
+function stopDrawing() {
+  inView?.disconnect();
+  inView = null;
+  cancelAnimationFrame(frame);
+  doodle.hidden = true;
+  qr.style.opacity = '';
+}
+
+// The animation covers the verified QR; downloads always use the complete canvas.
+function animateDrawing({figures, lettering, n, step}, color) {
+  doodle.hidden = false;
+  doodle.width = doodle.height = Math.min(qr.width, Math.ceil(qr.clientWidth * 2));
+  const ctx = doodle.getContext('2d');
+  const scale = doodle.width / (n + 8);
+  ctx.scale(scale, scale);
+  ctx.translate(4, 4);
+  ctx.strokeStyle = ctx.fillStyle = color;
+  ctx.lineCap = ctx.lineJoin = 'round';
+  const corners = [[0, 0], [n - 7, 0], [0, n - 7]];
+  const start = performance.now();
+  function draw(now) {
+    const elapsed = Math.max(0, now - start) * 1450 / 2300;
+    if (elapsed >= 1450) return stopDrawing();
+    ctx.clearRect(-4, -4, n + 8, n + 8);
+    ctx.lineWidth = 1;
+    ctx.setLineDash([Math.min(26, elapsed / 10), 30]);
+    for (const [x, y] of corners) {
+      ctx.beginPath();
+      ctx.roundRect(x + .5, y + .5, 6, 6, .75);
+      ctx.stroke();
+      const side = Math.min(3, Math.max(0, elapsed - 170) / 40);
+      ctx.fillRect(x + 3.5 - side / 2, y + 3.5 - side / 2, side, side);
+    }
+    ctx.setLineDash([]);
+    for (const [i, f] of figures.entries()) {
+      const t = (elapsed - 90 - 740 * i / figures.length) / 410;
+      if (t <= 0) break;
+      stamp(ctx, f.name, f.x, f.y, f.w * 1.84, f.angle, Math.min(1, t));
+    }
+    for (const [i, line] of lettering.entries()) {
+      const t = (elapsed - 280) / 920 * lettering.length - i;
+      if (t <= 0) break;
+      const x = line.x - line.w, y = line.y - line.h;
+      const w = line.w * 2 * Math.min(1, t), h = line.h * 2;
+      ctx.drawImage(qr, (4 + x) * step, (4 + y) * step, w * step, h * step, x, y, w, h);
+    }
+    doodle.style.opacity = Math.min(1, (1450 - elapsed) / 220);
+    frame = requestAnimationFrame(draw);
+  }
+  draw(start);
+}
+
+function invalidate() {
+  stopDrawing();
+  artworkSeed = null;
+  count.textContent = `${caption.value.length}/48`;
+  revision++;
+  save.disabled = shuffle.disabled = true;
+  showMessage(error, '');
+  input.removeAttribute('aria-invalid');
+  statusLine.classList.remove('ok');
+  showMessage(statusLine, input.value.trim() ? 'update' : 'empty');
+}
+
+async function generate(payload, previousSeed = null) {
+  invalidate();
+  const bytes = payload ? new TextEncoder().encode(payload).length : 0;
+  if (!payload?.trim() || bytes > 1273) {
+    showMessage(error, bytes > 1273 ? 'tooLong' : input === textInput ? 'missingText' : 'invalidLink', bytes);
+    input.setAttribute('aria-invalid', 'true');
+    input.focus();
+    return;
+  }
+  const request = revision;
+  showMessage(statusLine, 'drawing');
+  await handwriting;
+  if (request !== revision) return;
+  current = payload;
+  const message = caption.value.trim();
+  qrDescription = payload + (message ? ' — ' + message : '');
+  describeQR();
+  const color = inks.querySelector(':checked')?.value ?? customInk.value;
+  let valid = false;
+  const animate = previousSeed === null;
+  let layout;
+  const seeds = previousSeed === null ? crypto.getRandomValues(new Uint32Array(3)) : [previousSeed];
+  attempts: for (const seed of seeds) {
+    for (const minimum of [0, .22, .29]) {
+      if (previousSeed === null || minimum) {
+        layout = drawQR(master, payload, seed, message, minimum);
+        if (!layout) continue attempts;
+      }
+      if (animate) qr.style.opacity = '0';
+      paintInk(master, qr, color);
+      artworkSeed = seed;
+      const png = new Image();
+      png.src = qr.toDataURL('image/png');
+      await png.decode();
+      if (request !== revision) return;
+      if (color !== ink) {
+        const pixels = qr.getContext('2d').getImageData(0, 0, qr.width, qr.height);
+        if (jsQR(pixels.data, qr.width, qr.height, {inversionAttempts:'dontInvert'})?.data !== payload) {
+          if (!inks.querySelector(':checked')) break attempts;
+          continue;
+        }
+      }
+      const size = Math.max(320, Math.round(qr.getBoundingClientRect().width), qr.width > 1200 ? 900 : 0);
+      const proof = document.createElement('canvas');
+      proof.width = proof.height = size;
+      const ctx = proof.getContext('2d');
+      ctx.drawImage(png, 0, 0, size, size);
+      if (jsQR(ctx.getImageData(0, 0, size, size).data, size, size, {inversionAttempts:'dontInvert'})?.data === payload) {
+        valid = true;
+        break attempts;
+      }
+    }
+  }
+  save.disabled = !valid;
+  if (valid && animate) {
+    // Wait for the preview on narrow screens, then draw this layout only once.
+    const threshold = Math.min(.65, innerHeight * .8 / qr.clientHeight);
+    inView = new IntersectionObserver((entries, observer) => {
+      if (observer !== inView) return;
+      if (entries.at(-1).intersectionRatio < threshold) {
+        qr.style.opacity = '';
+        return;
+      }
+      stopDrawing();
+      animateDrawing(layout, color);
+    }, {threshold});
+    inView.observe(qr);
+  } else stopDrawing();
+  shuffle.disabled = false;
+  statusLine.classList.toggle('ok', valid);
+  if (!valid) showMessage(statusLine, inks.querySelector(':checked') ? 'retry' : 'darker');
+  else showMessage(statusLine, bytes > 160 ? 'fullSize' : input === textInput ? 'textOK' : 'linkOK');
+}
+
+function selectMode() {
+  input = mode.querySelector(':checked').value === 'text' ? textInput : urlInput;
+  for (const field of [urlInput, textInput]) field.hidden = field.disabled = field !== input;
+  invalidate();
+}
+mode.onchange = selectMode;
+for (const field of [urlInput, textInput, caption]) field.addEventListener('input', invalidate);
+function createQR() {
+  generate(input === textInput ? input.value : getLink(input.value));
+}
+document.querySelector('form').addEventListener('submit', event => {
+  event.preventDefault();
+  createQR();
+});
+shuffle.onclick = () => generate(current);
+inks.onchange = event => {
+  if (event.target === customInk) {
+    const preset = inks.querySelector(':checked');
+    if (preset) preset.checked = false;
+    customInk.parentElement.title = `${customInk.ariaLabel}: ${customInk.value}`;
+  }
+  if (artworkSeed !== null) generate(current, artworkSeed);
+};
+save.onclick = () => {
+  const download = document.createElement('a');
+  download.href = qr.toDataURL('image/png');
+  download.download = 'muc-meo.png';
+  download.click();
+};
+document.querySelector('#paste').onclick = async () => {
+  input.focus();
+  try {
+    const field = input;
+    const pasted = await navigator.clipboard.readText();
+    if (field !== input) return;
+    field.value = pasted;
+    invalidate();
+  } catch {
+    showMessage(error, 'paste');
+  }
+};
+document.querySelector('#help').onclick = () => help.showModal();
+document.querySelector('.close').onclick = () => help.close();
+selectMode();
+createQR();

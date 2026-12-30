@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#ffdf78">
+  <title>Mực Mèo — Tạo mã QR mèo vẽ tay</title>
+  <link rel="icon" href="meo.svg">
+  <link rel="stylesheet" href="style.css">
+  <script defer src="vendor/qrcodegen.js"></script>
+  <script defer src="vendor/jsQR.js"></script>
+  <script defer src="draw.js"></script>
+  <script defer src="app.js"></script>
+</head>
+<body>
+  <header>
+    <div class="brand"><img src="meo.svg" alt="" width="57" height="48">Mực Mèo</div>
+    <div class="tools">
+      <button id="help" class="help" aria-label="Hướng dẫn"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><path d="M9.4 9a2.7 2.7 0 1 1 4.2 2.3Q12 12.2 12 14M12 17h.01"/></svg><span data-en="Help">Hướng dẫn</span></button>
+      <div id="language" role="group" aria-label="Ngôn ngữ">
+        <button type="button" lang="vi" aria-label="Tiếng Việt" aria-pressed="true">VI</button>
+        <button type="button" lang="en" aria-label="English" aria-pressed="false">EN</button>
+      </div>
+    </div>
+  </header>
+  <main>
+    <section class="intro">
+      <h1><b data-en="Hand-drawn">Tạo mã QR</b><br><span><b data-en="cat QR codes">mèo vẽ tay</b><svg class="underline" viewBox="0 0 366 26"><path d="M4 19Q153 -5 359 12Q199 9 70 23"/></svg></span><svg class="accents" viewBox="0 0 52 60"><path d="M10 27 5 4M25 31 39 9M34 45 49 41"/></svg></h1>
+      <svg class="arrow" viewBox="0 0 132 104"><path d="M5 94C59 90 91 42 68 34C48 27 37 67 75 63Q97 62 124 11M100 19 125 7 126 34"/></svg>
+      <p class="lead" data-en="Turn a link or text into a QR code. Get a new drawing every time.">Tạo mã từ liên kết hoặc văn bản. Mỗi lần tạo là một bức vẽ khác.</p>
+      <form novalidate>
+        <fieldset id="mode" aria-label="Nội dung khi quét mã">
+          <label><input type="radio" name="mode" value="url" checked><span data-en="Link">Liên kết</span></label>
+          <label><input type="radio" name="mode" value="text"><span data-en="Plain text">Văn bản</span></label>
+        </fieldset>
+        <div class="input payload">
+          <svg viewBox="0 0 24 24"><path d="M9.6 14.4 14.4 9.6M10 7.3l2.3-2.4a4.8 4.8 0 1 1 6.8 6.8L16.7 14M14 16.7l-2.3 2.4a4.8 4.8 0 0 1-6.8-6.8L7.3 10"/></svg>
+          <input id="url" aria-label="Liên kết của bạn" aria-describedby="error" placeholder="Dán liên kết của bạn vào đây" inputmode="url" autocapitalize="none" autocomplete="off" spellcheck="false" required>
+          <textarea id="text" aria-label="Văn bản khi quét mã" aria-describedby="error" placeholder="Nhập văn bản, có thể xuống dòng" rows="3" required disabled hidden></textarea>
+          <button id="paste" type="button" title="Dán từ bộ nhớ tạm" aria-label="Dán từ bộ nhớ tạm"><svg viewBox="0 0 24 24"><rect x="8" y="2" width="8" height="5" rx="2"/><path d="M8 4H6q-2 0-2 2v14q0 2 2 2h12q2 0 2-2V6q0-2-2-2h-2M9 12h6m-6 4h4"/></svg></button>
+        </div>
+        <p id="error" role="alert"></p>
+        <div class="input caption">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7V4h16v3M12 4v16m-4 0h8"/></svg>
+          <input id="caption" maxlength="48" aria-label="Chữ trên mã QR (không bắt buộc)" placeholder="Lời nhắn trên mã (tùy chọn)" autocomplete="off">
+          <span id="count">0/48</span>
+        </div>
+        <fieldset id="inks">
+          <legend data-en="Ink color">Màu mực</legend>
+          <label title="Đen"><input type="radio" name="ink" aria-label="Đen" value="#191716" checked></label>
+          <label title="Xanh dương"><input type="radio" name="ink" aria-label="Xanh dương" value="#1c3aa9"></label>
+          <label title="Đỏ"><input type="radio" name="ink" aria-label="Đỏ" value="#a81c14"></label>
+          <label title="Xanh lá"><input type="radio" name="ink" aria-label="Xanh lá" value="#0d5a36"></label>
+          <label title="Tím"><input type="radio" name="ink" aria-label="Tím" value="#5a2391"></label>
+          <label title="Nâu đất"><input type="radio" name="ink" aria-label="Nâu đất" value="#86351c"></label>
+          <label class="picker" title="Chọn màu khác"><input type="color" id="customInk" aria-label="Chọn màu mực tùy chỉnh" value="#91204d"></label>
+        </fieldset>
+        <button class="create" id="create"><svg viewBox="0 0 28 28"><path d="m3 22 14-14 3 3L6 25zM14 11l3 3M7 3v6M4 6h6M23 2v5M20.5 4.5h5M22 17v7M18.5 20.5h7"/></svg><span data-en="Create QR code">Tạo mã QR</span></button>
+      </form>
+      <p class="privacy"><svg viewBox="0 0 24 24"><rect x="4.5" y="10" width="15" height="11" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3M12 15v2"/></svg><span data-en="Your content stays on this device.">Nội dung chỉ được xử lý trên thiết bị của bạn.</span></p>
+    </section>
+    <section class="result" aria-label="Mã QR của bạn">
+      <img class="peek" src="mun.svg" alt="">
+      <svg class="twinkles" viewBox="0 0 70 90"><path d="M33 1Q34 23 51 27 34 30 31 52 29 30 13 27 30 23 33 1Z M54 54Q55 67 66 70 54 72 53 85 51 72 42 70 52 68 54 54Z"/></svg>
+      <div class="paper">
+        <div class="drawing">
+          <canvas id="qr" width="1080" height="1080" role="img" aria-label="Mã QR mẫu"></canvas>
+          <canvas id="doodle" aria-hidden="true" hidden></canvas>
+        </div>
+        <div class="actions">
+          <button id="shuffle" disabled><svg viewBox="0 0 24 24"><path d="M3 6h2q3 0 5 4l4 6q1 2 4 2h3m-3.5-3.5L21 18l-3.5 3.5M3 18h2q2 0 4.5-3.7M14 8q1.5-2 4-2h3m-3.5-3.5L21 6l-3.5 3.5"/></svg><span data-en="Shuffle">Đổi mẫu</span></button>
+          <button id="save" disabled><svg viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v4q0 2 2 2h12q2 0 2-2v-4"/></svg><span data-en="Save PNG">Tải PNG</span></button>
+        </div>
+      </div>
+      <p role="status" id="status"></p>
+    </section>
+  </main>
+  <footer>Tác giả: <a href="https://github.com/MeowIce" target="_blank" rel="noopener noreferrer" aria-label="MeowIce trên GitHub (mở tab mới)"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82A7.65 7.65 0 0 1 8 3.86c.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg>@MeowIce</a></footer>
+  <div class="ground" aria-hidden="true"><img src="muop.svg" alt=""><svg class="tracks" viewBox="0 0 175 96"><defs><g id="paw" fill="currentColor" stroke="none"><path d="M-10 8Q-10 4-5 1Q1-6 7 2Q15 10 8 12C5 14 4 10 0 11Q-11 15-10 8"/><ellipse cx="-11" cy="-3" rx="3.4" ry="4.8" transform="rotate(-30 -11 -3)"/><ellipse cx="-4.3" cy="-10" rx="3.4" ry="5"/><ellipse cx="4.4" cy="-10" rx="3.4" ry="5"/><ellipse cx="11" cy="-3" rx="3.3" ry="5" transform="rotate(26 11 -3)"/></g></defs><use href="#paw" transform="translate(22 72) rotate(46)"/><use href="#paw" transform="translate(76 31) rotate(52)"/><use href="#paw" transform="translate(148 42) rotate(80)"/></svg></div>
+  <dialog aria-labelledby="guide">
+    <button class="close" aria-label="Đóng"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></svg></button>
+    <h2 id="guide" data-en="How to create a QR code">Cách tạo mã QR</h2>
+    <ol lang="vi">
+      <li>Chọn <b>Liên kết</b> để nhập địa chỉ web hoặc <b>Văn bản</b> để lưu nguyên nội dung nhiều dòng. Lời nhắn bên dưới (tối đa 48 ký tự) chỉ hiện trên ảnh, không nằm trong nội dung quét.</li>
+      <li>Chọn <b>Tạo mã QR</b>. Bấm lại hoặc chọn <b>Đổi mẫu</b> để mèo vẽ một bố cục mới.</li>
+      <li>Chọn <b>Tải PNG</b> để lưu ảnh. Giữ viền trắng quanh mã và quét thử bằng điện thoại trước khi in.</li>
+    </ol>
+    <ol lang="en" hidden>
+      <li>Choose <b>Link</b> for a web address or <b>Plain text</b> for a message with line breaks. The optional caption (up to 48 characters) appears on the image only. It isn’t part of the scanned content.</li>
+      <li>Select <b>Create QR code</b>. Select it again or use <b>Shuffle</b> for a different drawing.</li>
+      <li>Select <b>Save PNG</b>. Keep the white border and scan the code with your phone before printing.</li>
+    </ol>
+    <p data-en="Shorter content and captions leave more room for the drawings.">Nội dung và lời nhắn càng ngắn, hình mèo càng rõ.</p>
+  </dialog>
+</body>
+</html>
