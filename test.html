@@ -75,11 +75,13 @@ async function test() {
       throw Error(`Mèo bên phải bị thiếu hoặc đè lên ô định vị: ${seed}`);
     }
   }
-  // A dot, a horizontal stroke, a vertical stroke and an elbow on blank paper.
+  // Isolated dots, joins, a close pair, caption edges and the timing stripe.
   for (const row of base.modules) row.fill(false);
   for (const [x, y] of [[10, 12], [14, 12], [15, 12], [19, 12], [19, 13], [23, 12], [24, 12], [24, 13], [7, 16], [7, 17]]) {
     base.modules[y][x] = true;
   }
+  for (const [x, y] of [[12, 18], [14, 18], [20, 18], [23, 18], [6, 20], [27, 18]]) base.modules[y][x] = true;
+  base.modules[10][8] = true;
   const step = 24;
   small.width = small.height = base.size * step;
   ctx.fillStyle = 'white';
@@ -87,16 +89,32 @@ async function test() {
   ctx.save();
   ctx.scale(step, step);
   ctx.strokeStyle = ink;
-  trace(ctx, base, base, .22, ctx.getImageData(0, 0, small.width, small.height), step, new Uint8Array(base.size ** 2));
+  ctx.fillStyle = ink;
+  ctx.fillRect(27.92, 18.1, .2, .8);
+  const sketchPixels = ctx.getImageData(0, 0, small.width, small.height);
+  const protectedCells = new Uint8Array(base.size ** 2);
+  protectedCells[18 * base.size + 27] = 2;
+  const caption = [{x: 22, y: 20, w: 3, h: 1}];
+  trace(ctx, base, base, .22, sketchPixels, step, protectedCells, caption);
   ctx.restore();
   const dark = (x, y) => ctx.getImageData(x * step, y * step, 1, 1).data[0] < 146;
-  if (!dark(10.5, 12.5) || dark(10.05, 12.05)) throw Error('Chấm rời bị biến thành mèo');
+  if (!dark(10.5, 12.5) || !dark(10.1, 12.1) || !dark(10.9, 12.1)) throw Error('Chấm đơn thiếu đầu mèo');
+  if (!dark(12.5, 18.5) || !dark(12.33, 18.04) || !dark(14.67, 18.04)) throw Error('Thiếu dấu chân ở cặp chấm');
+  if (!dark(20.18, 18.25) || !dark(23.5, 18.04) || dark(23.18, 18.25)) throw Error('Thiếu tim hoặc sao cạnh chữ');
+  if (!dark(6.5, 20.5) || dark(6.1, 20.1) || dark(6.5, 20.05)) throw Error('Chấm định thời bị trang trí');
+  if (!dark(27.82, 18.5)) throw Error('Chấm chưa nối vào nét mèo');
   if (!dark(7.5, 17) || dark(7.05, 16.05)) throw Error('Nét sát dải định thời bị mất hoặc mọc tai');
   for (const x of [14, 19, 23]) {
     if (!dark(x + .5, 12.5) || !dark(x + .05, 12.05) || !dark(x + .95, 12.05)) {
       throw Error(`Thiếu tai mèo hoặc mất tâm nét QR tại cột ${x}`);
     }
   }
+  ctx.putImageData(sketchPixels, 0, 0);
+  ctx.save();
+  ctx.scale(step, step);
+  trace(ctx, base, base, .29, sketchPixels, step, protectedCells, caption);
+  ctx.restore();
+  if (!dark(10.5, 12.5) || dark(10.1, 12.1) || dark(12.33, 18.04)) throw Error('Không giảm họa tiết khi quét lại');
   const layout = captionLayout(canvas.getContext('2d'), message, [6, 34], 41, () => .5);
   const sizes = layout.map(line => line.sy);
   if (Math.min(...sizes) < .038 || Math.max(...sizes) !== Math.min(...sizes)) {
@@ -142,7 +160,7 @@ async function test() {
   const before = canvas.toDataURL();
   drawQR(canvas, link, 42, 'Mướp');
   if (before === canvas.toDataURL()) throw Error('Đổi chữ nhưng ảnh không thay đổi');
-  results.textContent = `Đạt: ${cats.length} dáng mèo, ${extras.length} họa tiết, giữ bố cục khi đổi màu, chữ Việt và 20 ảnh PNG quét đúng nội dung.`;
+  results.textContent = `Đạt: ${cats.length} dáng mèo, ${extras.length} họa tiết, chấm mèo, dấu chân, tim, sao, giữ bố cục khi đổi màu, chữ Việt và 20 ảnh PNG quét đúng nội dung.`;
 }
 test().catch(error => {results.textContent = error.stack; throw error;});
 </script>

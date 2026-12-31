@@ -564,7 +564,45 @@ const strokeEyes = new Path2D('M-.34-.11a.11.135 0 1 0 .22 0a.11.135 0 1 0-.22 0
 const strokeWink = new Path2D('M-.36-.2 Q-.24-.09-.13-.18 L-.14-.06 Q-.28.03-.36-.2Z M.12-.11a.11.135 0 1 0 .22 0a.11.135 0 1 0-.22 0');
 const strokeWhiskers = new Path2D('M-.48.04l-.38-.07M-.47.18l-.35.11M.48.04l.37-.1M.47.18l.33.13');
 
-function trace(ctx, code, base, radius, pixels, step, protectedCells) {
+const dotPaw = new Path2D('M-.38.21C-.37.04-.18-.23 0-.23S.39.05.38.22Q.36.43.1.35Q0 .31-.11.36Q-.39.43-.38.21Z');
+for (const [x, y] of [[-.43, -.22], [-.17, -.46], [.17, -.46], [.43, -.22]]) {
+  dotPaw.moveTo(x + .125, y);
+  dotPaw.ellipse(x, y, .125, .15, x, 0, Math.PI * 2);
+}
+const dotHeart = new Path2D('M0 .49C-.96-.13-.35-.77 0-.34C.37-.77.93-.12 0 .49Z');
+const dotStar = new Path2D('M0-.6Q.12-.12.56 0Q.1.12 0 .58Q-.14.11-.56 0Q-.12-.12 0-.6Z');
+
+function dotGlyph(code, x, y, lettering, fixed, protectedCells) {
+  if (x === 6 || y === 6) return;
+  if (!fixed && (code.getModule(x - 1, y) || code.getModule(x + 1, y) || code.getModule(x, y - 1) || code.getModule(x, y + 1))) return;
+  if (lettering.some(b => Math.abs(b.x - x - .5) < b.w + 1.6 && Math.abs(b.y - y - .5) < b.h + 1.6)) {
+    return (x + y) % 2 ? dotStar : dotHeart;
+  }
+  for (let j = y - 2; j <= y + 2; j++) {
+    for (let i = x - 2; i <= x + 2; i++) {
+      // Count nearby dots, not ink inside drawings or diagonal corners of a 5×5 box.
+      if (Math.abs(i - x) + Math.abs(j - y) === 2 && code.getModule(i, j) && !protectedCells[j * code.size + i]) return dotPaw;
+    }
+  }
+  return strokeHead;
+}
+
+function blendDot(ctx, pixels, index, step, x, y, r) {
+  // Bridge only to ink already inside this module, never to another QR bit.
+  for (let d = Math.ceil(r * step); d < step / 2; d++) {
+    for (const [dx, dy] of [[d, 0], [-d, 0], [0, d], [0, -d]]) {
+      if (pixels.data[index + 4 * (dx + dy * pixels.width)] >= 146) continue;
+      ctx.beginPath();
+      ctx.lineWidth = 2 * r;
+      ctx.moveTo(x, y);
+      ctx.lineTo(x + dx / step, y + dy / step);
+      ctx.stroke();
+      return;
+    }
+  }
+}
+
+function trace(ctx, code, base, radius, pixels, step, protectedCells, lettering) {
   const n = code.size;
   const squares = [[0, 0, 7], [n - 7, 0, 7], [0, n - 7, 7]];
   const heads = [];
@@ -595,6 +633,31 @@ function trace(ctx, code, base, radius, pixels, step, protectedCells) {
       const r = protectedInk ? radius - .045
         : fixed ? (radius < .34 ? .32 : .42) : correction ? Math.max(.22, radius) : radius;
       ctx.fillStyle = dark ? ink : 'white';
+      if (dark && correction && radius < .29 && !(fixed && radius >= .275)) {
+        if (protectedInk === 2) blendDot(ctx, pixels, index, step, cx, cy, r);
+        else if (!protectedInk && pixels.data[index] === 255) {
+          const glyph = dotGlyph(code, x, y, lettering, fixed, protectedCells);
+          if (glyph) {
+            ctx.save();
+            ctx.translate(cx, cy);
+            // Keep the original dark core under the toes and the tips of stars.
+            if (glyph !== strokeHead) {
+              ctx.beginPath();
+              ctx.arc(0, 0, r, 0, Math.PI * 2);
+              ctx.fill();
+            }
+            if (!x || !y || x === n - 1 || y === n - 1) ctx.scale(.64, .64);
+            else if (fixed) ctx.scale(.85, .85);
+            ctx.fill(glyph);
+            if (glyph === strokeHead) {
+              ctx.fillStyle = 'white';
+              ctx.fill(strokeEyes);
+            }
+            ctx.restore();
+            continue;
+          }
+        }
+      }
       ctx.beginPath();
       ctx.arc(cx, cy, r, 0, Math.PI * 2);
       ctx.fill();
@@ -697,10 +760,10 @@ function drawQR(canvas, url, seed, text = '', minimum = 0) {
   const {lettering, figures} = sketch(ctx, base, text, seed);
   const protectedCells = n < 65 ? new Uint8Array(n * n) : null;
   if (protectedCells) {
-    for (const {x, y, w, h} of [...lettering, ...figures]) {
+    for (const {x, y, w, h, cat} of [...lettering, ...figures]) {
       for (let j = Math.floor(y - h); j < y + h; j++) {
         for (let i = Math.floor(x - w); i < x + w; i++) {
-          if (!base.fixed[j][i]) protectedCells[j * n + i] = 1;
+          if (!base.fixed[j][i]) protectedCells[j * n + i] = cat ? 2 : 1;
         }
       }
     }
@@ -711,17 +774,17 @@ function drawQR(canvas, url, seed, text = '', minimum = 0) {
   preview.width = preview.height = proof;
   const small = preview.getContext('2d', {willReadFrequently:true});
   const scans = (context, w) => jsQR(context.getImageData(0, 0, w, w).data, w, w, {inversionAttempts:'dontInvert'})?.data === url;
-  const initial = n >= 65 ? .42 : n > 49 ? .31 : .245;
-  const radii = n < 65 ? [.165, .195, .22, initial, .29, .315] : [initial, .45, .49];
+  const radii = n < 65 ? [.165, .195, .22, n > 49 ? .275 : .245, .29, .315] : [.42, .45, .49];
   // A different QR mask moves conflicting bits without changing the drawing.
   for (let attempt = 0; attempt < (n < 65 ? 2 : 1); attempt++) {
     const pattern = attempt ? new SketchCode(version, level, new Array(QrCode.getNumDataCodewords(version, level)).fill(0), (base.mask + attempt * 3) % 8) : base;
-    if (attempt) ctx.putImageData(pixels, step * 4, step * 4);
     const code = fitSketch(data, pattern, pixels, step, lettering, figures);
     for (const radius of radii) {
       if (radius < minimum) continue;
+      // Restore the sketch so a more conservative pass really removes the glyphs.
+      if (attempt || radius !== radii[0]) ctx.putImageData(pixels, step * 4, step * 4);
       ctx.setTransform(step, 0, 0, step, step * 4, step * 4);
-      trace(ctx, code, pattern, radius, pixels, step, protectedCells);
+      trace(ctx, code, pattern, radius, pixels, step, protectedCells, lettering);
       ctx.resetTransform();
       small.drawImage(canvas, 0, 0, proof, proof);
       if (scans(small, proof) && scans(ctx, width)) return {figures, lettering, n, step};
