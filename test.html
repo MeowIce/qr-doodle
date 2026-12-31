@@ -6,7 +6,7 @@
 <canvas hidden></canvas><pre>Đang kiểm tra…</pre>
 <script src="vendor/qrcodegen.js"></script>
 <script src="vendor/jsQR.js"></script>
-<script src="draw.js?v=qr-image"></script>
+<script src="draw.js?v=qr-output"></script>
 <script>
 const canvas = document.querySelector('canvas');
 const results = document.querySelector('pre');
@@ -165,12 +165,32 @@ async function test() {
       throw Error('Đổi màu làm thay đổi hình hoặc sai màu mực');
     }
   }
+  for (const width of [512, 1024, 2048]) {
+    const sized = sizeQR(painted, width, sample);
+    if (sized?.width !== width || sized.height !== width || await readQRImage(await asPNG(sized)) !== sample) {
+      throw Error(`PNG ${width} px sai kích thước hoặc nội dung`);
+    }
+  }
+  const swatch = document.createElement('canvas');
+  swatch.width = swatch.height = 2;
+  const pen = swatch.getContext('2d');
+  pen.fillStyle = ink;
+  pen.fillRect(0, 0, 1, 1);
+  pen.fillStyle = 'white';
+  pen.fillRect(1, 0, 1, 1);
+  let lastBlue = 256;
+  for (const contrast of [50, 100, 150]) {
+    paintInk(swatch, painted, contrastInk('#1c3aa9', contrast));
+    const rgba = painted.getContext('2d').getImageData(0, 0, 2, 1).data;
+    if (rgba[2] >= lastBlue || rgba[6] !== 255) throw Error('Độ tương phản sai hoặc làm đổi nền trắng');
+    lastBlue = rgba[2];
+  }
   const link = 'https://example.com/';
   drawQR(canvas, link, 42, 'Mun');
   const before = canvas.toDataURL();
   drawQR(canvas, link, 42, 'Mướp');
   if (before === canvas.toDataURL()) throw Error('Đổi chữ nhưng ảnh không thay đổi');
-  results.textContent = `Đạt: ${cats.length} dáng mèo, ${extras.length} họa tiết, chấm mèo, dấu chân, tim, sao, đổi màu, chữ Việt, nhập ảnh QR và 20 ảnh PNG quét đúng nội dung.`;
+  results.textContent = `Đạt: ${cats.length} dáng mèo, ${extras.length} họa tiết, đổi màu, độ tương phản, chữ Việt, nhập ảnh QR, 20 ảnh PNG và bản xuất 512, 1024, 2048 px quét đúng nội dung.`;
 }
 test().catch(error => {results.textContent = error.stack; throw error;});
 </script>

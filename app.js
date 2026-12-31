@@ -4,6 +4,8 @@ const urlInput = document.querySelector('#url');
 const textInput = document.querySelector('#text');
 const imageInput = document.querySelector('#image');
 const filename = document.querySelector('#filename');
+const imageSource = document.querySelector('.image-source');
+let imageFile;
 const mode = document.querySelector('#mode');
 let input = urlInput;
 const caption = document.querySelector('#caption');
@@ -15,6 +17,10 @@ let frame, inView;
 const master = document.createElement('canvas');
 const inks = document.querySelector('#inks');
 const customInk = document.querySelector('#customInk');
+const contrast = document.querySelector('#contrast');
+const contrastValue = document.querySelector('#contrastValue');
+const size = document.querySelector('#size');
+let contrastTimer, downloadURL;
 for (const swatch of inks.querySelectorAll('[type=radio]')) swatch.style.setProperty('--swatch', swatch.value);
 const statusLine = document.querySelector('#status');
 const save = document.querySelector('#save');
@@ -31,6 +37,9 @@ const language = document.querySelector('#language');
 const labels = document.querySelectorAll('[data-en]');
 for (const el of labels) el.dataset.vi = el.textContent;
 const messages = {
+  pasteImage: ['Hãy dán ảnh bằng Ctrl+V hoặc ⌘V, hoặc chọn ảnh trên máy.', 'Paste with Ctrl+V or ⌘V, or choose an image from your device.'],
+  noImage: ['Bộ nhớ tạm không có ảnh. Hãy sao chép ảnh QR trước.', 'No image on the clipboard. Copy a QR image first.'],
+  adjust: ['Chưa quét được. Tăng độ tương phản, chọn mực đậm hơn hoặc dùng kích thước gốc.', 'Couldn’t scan this PNG. Increase contrast, choose darker ink or use the original size.'],
   chooseImage: ['Chọn ảnh chứa một mã QR để vẽ lại.', 'Choose an image with one QR code to redraw it.'],
   readingImage: ['Đang đọc mã QR trong ảnh…', 'Reading the QR code…'],
   invalidImage: ['Không mở được ảnh. Hãy thử ảnh PNG hoặc JPEG.', 'Couldn’t open this image. Try a PNG or JPEG.'],
@@ -64,6 +73,7 @@ function describeQR() {
 
 function setLanguage(lang) {
   english = lang === 'en';
+  updateFilename();
   document.documentElement.lang = lang;
   document.title = english ? 'Mực Mèo — Hand-drawn cat QR codes' : 'Mực Mèo — Tạo mã QR mèo vẽ tay';
   for (const el of labels) el.textContent = el.dataset[lang];
@@ -182,6 +192,8 @@ function animateDrawing({figures, lettering, n, step}, color) {
 }
 
 function invalidate() {
+  clearTimeout(contrastTimer);
+  downloadURL = null;
   stopDrawing();
   artworkSeed = null;
   count.textContent = `${caption.value.length}/48`;
@@ -190,7 +202,13 @@ function invalidate() {
   showMessage(error, '');
   input.removeAttribute('aria-invalid');
   statusLine.classList.remove('ok');
-  showMessage(statusLine, input.value.trim() ? 'update' : input === imageInput ? 'chooseImage' : 'empty');
+  const hasInput = input === imageInput ? imageFile : input.value.trim();
+  showMessage(statusLine, hasInput ? 'update' : input === imageInput ? 'chooseImage' : 'empty');
+}
+
+function selectedInk() {
+  const color = inks.querySelector(':checked')?.value ?? customInk.value;
+  return contrastInk(color, contrast.valueAsNumber);
 }
 
 async function generate(payload, previousSeed = null) {
@@ -210,7 +228,7 @@ async function generate(payload, previousSeed = null) {
   const message = caption.value.trim();
   qrDescription = payload + (message ? ' — ' + message : '');
   describeQR();
-  const color = inks.querySelector(':checked')?.value ?? customInk.value;
+  const color = selectedInk();
   let valid = false;
   const animate = previousSeed === null;
   let layout;
@@ -224,23 +242,22 @@ async function generate(payload, previousSeed = null) {
       if (animate) qr.style.opacity = '0';
       paintInk(master, qr, color);
       artworkSeed = seed;
+      const output = color === ink && size.value === '0' ? qr : sizeQR(qr, Number(size.value), payload);
+      if (!output) {
+        if (!inks.querySelector(':checked') && size.value === '0') break attempts;
+        continue;
+      }
       const png = new Image();
-      png.src = qr.toDataURL('image/png');
+      png.src = output.toDataURL('image/png');
       await png.decode();
       if (request !== revision) return;
-      if (color !== ink) {
-        const pixels = qr.getContext('2d').getImageData(0, 0, qr.width, qr.height);
-        if (jsQR(pixels.data, qr.width, qr.height, {inversionAttempts:'dontInvert'})?.data !== payload) {
-          if (!inks.querySelector(':checked')) break attempts;
-          continue;
-        }
-      }
-      const size = Math.max(320, Math.round(qr.getBoundingClientRect().width), qr.width > 1200 ? 900 : 0);
+      const width = Math.min(output.width, Math.max(320, Math.round(qr.getBoundingClientRect().width), qr.width > 1200 ? 900 : 0));
       const proof = document.createElement('canvas');
-      proof.width = proof.height = size;
+      proof.width = proof.height = width;
       const ctx = proof.getContext('2d');
-      ctx.drawImage(png, 0, 0, size, size);
-      if (jsQR(ctx.getImageData(0, 0, size, size).data, size, size, {inversionAttempts:'dontInvert'})?.data === payload) {
+      ctx.drawImage(png, 0, 0, width, width);
+      if (jsQR(ctx.getImageData(0, 0, width, width).data, width, width, {inversionAttempts:'dontInvert'})?.data === payload) {
+        downloadURL = png.src;
         valid = true;
         break attempts;
       }
@@ -263,7 +280,8 @@ async function generate(payload, previousSeed = null) {
   } else stopDrawing();
   shuffle.disabled = false;
   statusLine.classList.toggle('ok', valid);
-  if (!valid) showMessage(statusLine, inks.querySelector(':checked') ? 'retry' : 'darker');
+  const adjusted = size.value !== '0' || contrast.value !== '100';
+  if (!valid) showMessage(statusLine, adjusted ? 'adjust' : inks.querySelector(':checked') ? 'retry' : 'darker');
   else showMessage(statusLine, bytes > 160 ? 'fullSize' : input === imageInput ? 'imageOK' : input === textInput ? 'textOK' : 'linkOK');
 }
 
@@ -271,7 +289,7 @@ function selectMode() {
   input = document.getElementById(mode.querySelector(':checked').value);
   for (const field of [urlInput, textInput, imageInput]) field.hidden = field.disabled = field !== input;
   urlInput.parentElement.hidden = input === imageInput;
-  imageInput.parentElement.hidden = input !== imageInput;
+  imageSource.hidden = input !== imageInput;
   invalidate();
 }
 mode.onchange = selectMode;
@@ -279,7 +297,7 @@ for (const field of [urlInput, textInput, caption]) field.addEventListener('inpu
 async function createQR() {
   if (input !== imageInput) return generate(input === textInput ? input.value : getLink(input.value));
   invalidate();
-  const file = imageInput.files[0];
+  const file = imageFile;
   if (!file) {
     imageInput.focus();
     imageInput.click();
@@ -302,10 +320,46 @@ async function createQR() {
   }
   return generate(payload);
 }
-imageInput.onchange = () => {
-  filename.textContent = imageInput.files[0]?.name ?? '';
-  if (imageInput.files.length) createQR();
+function updateFilename() {
+  filename.textContent = imageFile ? imageFile.name || (english ? 'Pasted image' : 'Ảnh đã dán') : '';
+}
+function useImage(file) {
+  imageFile = file;
+  imageInput.value = '';
+  updateFilename();
+  if (input !== imageInput) {
+    mode.querySelector('[value=image]').checked = true;
+    selectMode();
+  }
+  if (file) createQR();
   else invalidate();
+}
+imageInput.onchange = () => useImage(imageInput.files[0]);
+
+document.addEventListener('paste', event => {
+  if (help.open) return;
+  const image = Array.from(event.clipboardData.files).find(file => file.type.startsWith('image/'));
+  if (!image) return;
+  event.preventDefault();
+  useImage(image);
+});
+document.querySelector('#pasteImage').onclick = async () => {
+  const request = revision;
+  try {
+    const items = await navigator.clipboard.read();
+    if (request !== revision) return;
+    for (const item of items) {
+      const type = item.types.find(t => t.startsWith('image/'));
+      if (!type) continue;
+      const image = await item.getType(type);
+      if (request !== revision) return;
+      useImage(image);
+      return;
+    }
+    showMessage(error, 'noImage');
+  } catch {
+    if (request === revision) showMessage(error, 'pasteImage');
+  }
 };
 document.querySelector('form').addEventListener('submit', event => {
   event.preventDefault();
@@ -320,9 +374,24 @@ inks.onchange = event => {
   }
   if (artworkSeed !== null) generate(current, artworkSeed);
 };
+size.onchange = () => {
+  if (artworkSeed !== null) generate(current, artworkSeed);
+};
+contrast.oninput = () => {
+  contrastValue.value = contrast.value + '%';
+  if (artworkSeed === null) return;
+  stopDrawing();
+  revision++;
+  save.disabled = true;
+  statusLine.classList.remove('ok');
+  showMessage(statusLine, 'drawing');
+  paintInk(master, qr, selectedInk());
+  clearTimeout(contrastTimer);
+  contrastTimer = setTimeout(() => generate(current, artworkSeed), 160);
+};
 save.onclick = () => {
   const download = document.createElement('a');
-  download.href = qr.toDataURL('image/png');
+  download.href = downloadURL;
   download.download = 'muc-meo.png';
   download.click();
 };

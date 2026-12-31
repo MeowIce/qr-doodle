@@ -52,7 +52,11 @@ form{max-width:466px}
 input{width:0;flex:1;outline:none;background:none;border:0;font-size:17px;padding:0;line-height:1.5}
 input::placeholder,textarea::placeholder{color:#736d69;opacity:1}
 .input[hidden]{display:none}
-.upload{position:relative;justify-content:center;cursor:pointer;border-style:dashed;font-weight:850}
+.image-source:not([hidden]){display:flex;gap:10px}
+#pasteImage{border:2.6px solid;border-radius:17px;padding:0 14px;gap:7px;background:#fff5d6}
+#pasteImage:hover{background:white}
+#pasteImage svg{width:20px}
+.upload{position:relative;justify-content:center;cursor:pointer;border-style:dashed;font-weight:850;min-width:0;flex:1}
 .upload:hover{background:#fff5d6}
 .upload input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
 .upload span{white-space:nowrap}
@@ -116,7 +120,15 @@ ol{padding-left:21px}li+li{margin-top:12px}
 #customInk::-webkit-color-swatch{border:2px solid white;border-radius:50%}
 #customInk::-moz-color-swatch{margin:5px;border:2px solid white;border-radius:50%}
 #inks:not(:has(:checked)) #customInk{box-shadow:0 0 0 2px white,0 0 0 4px var(--ink)}
-#inks + .create{margin-top:10px}
+.contrast,.size{display:flex;align-items:center;gap:12px;font-weight:850;min-height:44px}
+#contrast{height:40px;accent-color:var(--ink);cursor:pointer;margin:0;min-width:0}
+#contrastValue{min-width:4ch;text-align:right;font-variant-numeric:tabular-nums}
+.contrast + .create{margin-top:10px}
+.size{justify-content:space-between;margin:0 0 14px}
+#size{background:#fff5d6;border:2px solid var(--ink);border-radius:11px;font:inherit;color:inherit;cursor:pointer;padding:8px}
+#size:focus-visible,#contrast:focus-visible{outline:3px solid #185aca;outline-offset:3px}
+@media(max-width:460px){.contrast,.size,#pasteImage{gap:6px;font-size:14px}#pasteImage{padding:0 10px}.upload>svg{display:none}#size{padding:7px 3px}.upload{font-size:14px}}
+@media(max-width:360px){#pasteImage svg{display:none}.size{font-size:13px}#filename:not(:empty)+span{padding-inline:5px}}
 @media(max-width:420px){#inks legend{font-size:14px;padding-right:3px}#inks input{width:25px;height:25px}#inks label{width:34px}}
 @media(max-width:355px){#inks legend{float:none;margin:auto}#inks{margin-top:9px}}
 @media(prefers-reduced-motion:reduce){button{transition:none}}

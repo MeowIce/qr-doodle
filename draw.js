@@ -715,7 +715,7 @@ async function readQRImage(file) {
   const bitmap = await createImageBitmap(file);
   const canvas = document.createElement('canvas');
   // Bound jsQR's pixel buffers for phone photos. Keep smaller QR exports at native size.
-  const scale = Math.min(1, 1800 / Math.max(bitmap.width, bitmap.height));
+  const scale = Math.min(1, 2048 / Math.max(bitmap.width, bitmap.height));
   const width = canvas.width = Math.max(1, Math.round(bitmap.width * scale));
   const height = canvas.height = Math.max(1, Math.round(bitmap.height * scale));
   const ctx = canvas.getContext('2d');
@@ -727,6 +727,37 @@ async function readQRImage(file) {
   // jsQR returns empty text for undecodable byte chunks. Never import a partial message.
   if (!code || code.chunks.some(chunk => chunk.bytes?.length && !chunk.text)) return null;
   return code.data;
+}
+
+function contrastInk(color, percent) {
+  if (percent === 100) return color;
+  const target = percent < 100 ? 255 : 0;
+  const amount = Math.abs(percent - 100) / (percent < 100 ? 100 : 50);
+  return color.replace(/[\da-f]{2}/gi, pair => {
+    const channel = parseInt(pair, 16);
+    return Math.round(channel + (target - channel) * amount).toString(16).padStart(2, '0');
+  });
+}
+
+function sizeQR(source, width, payload) {
+  const resize = width && width !== source.width;
+  const output = resize ? document.createElement('canvas') : source;
+  if (resize) output.width = output.height = width;
+  const ctx = output.getContext('2d', {willReadFrequently: true});
+  const side = output.width;
+  function matches() {
+    const pixels = ctx.getImageData(0, 0, side, side);
+    return jsQR(pixels.data, side, side, {inversionAttempts: 'dontInvert'})?.data === payload;
+  }
+  if (!resize) return matches() ? source : null;
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(source, 0, 0, side, side);
+  if (matches()) return output;
+  // Shift the sampling grid without cropping or changing the requested dimensions.
+  ctx.fillStyle = 'white';
+  ctx.fillRect(0, 0, side, side);
+  ctx.drawImage(source, 2, 2, side - 4, side - 4);
+  return matches() ? output : null;
 }
 
 // Always tint the original, never a previous tint. Preserve antialiased edges.
