@@ -6,7 +6,7 @@
 <canvas hidden></canvas><pre>Đang kiểm tra…</pre>
 <script src="vendor/qrcodegen.js"></script>
 <script src="vendor/jsQR.js"></script>
-<script src="draw.js?v=qr-output"></script>
+<script src="draw.js?v=qr-scan"></script>
 <script>
 const canvas = document.querySelector('canvas');
 const results = document.querySelector('pre');
@@ -53,6 +53,20 @@ async function test() {
       ctx.drawImage(image, 0, 0, size, size);
       const result = jsQR(ctx.getImageData(0, 0, size, size).data, size, size);
       if (result?.data !== url) throw Error(`Sai liên kết ở mẫu ${seed}: ${url}`);
+    }
+  }
+  // Camera previews have far fewer pixels than the downloaded PNG.
+  for (const length of [120, 420, 800, 1273]) {
+    const payload = ('https://example.org/' + 'qRs4Tu/%32-x?=&a'.repeat(100)).slice(0, length);
+    const layout = drawQR(canvas, payload, 42, 'Ghé qua website của tui coi nha ^^');
+    if (!layout) throw Error(`Không tạo được mã dài ${length} byte`);
+    for (const side of [320, 375, 512]) {
+      small.width = small.height = side;
+      ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(canvas, 0, 0, side, side);
+      if (jsQR(ctx.getImageData(0, 0, side, side).data, side, side)?.data !== payload) {
+        throw Error(`Mã ${length} byte không đọc được ở ${side} px`);
+      }
     }
   }
   const plain = '  Mèo Mướp\n\nmeowsmp.net  ';
@@ -190,7 +204,7 @@ async function test() {
   const before = canvas.toDataURL();
   drawQR(canvas, link, 42, 'Mướp');
   if (before === canvas.toDataURL()) throw Error('Đổi chữ nhưng ảnh không thay đổi');
-  results.textContent = `Đạt: ${cats.length} dáng mèo, ${extras.length} họa tiết, đổi màu, độ tương phản, chữ Việt, nhập ảnh QR, 20 ảnh PNG và bản xuất 512, 1024, 2048 px quét đúng nội dung.`;
+  results.textContent = `Đạt: ${cats.length} dáng mèo, ${extras.length} họa tiết, đổi màu, độ tương phản, chữ Việt, nhập ảnh QR, 20 ảnh PNG, mã dài ở 320–512 px và bản xuất 512, 1024, 2048 px quét đúng nội dung.`;
 }
 test().catch(error => {results.textContent = error.stack; throw error;});
 </script>

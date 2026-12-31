@@ -434,8 +434,6 @@ function inkCells(base, pixels, step, lettering, figures) {
   const n = base.size;
   const cells = [];
   const delta = Math.round(step * .23);
-  // Dense codes use full-size modules, not the fine dots of the sketch pass.
-  const fine = n < 65;
   for (let right = n - 1; right > 0; right -= 2) {
     if (right === 6) right--;
     for (let row = 0; row < n; row++) {
@@ -450,9 +448,9 @@ function inkCells(base, pixels, step, lettering, figures) {
         const tone = pixels.data[(cy * pixels.width + cx) * 4] * .5 + sum / 18;
         // A small correction on a contour is less visible than a dot on blank paper.
         const contains = b => Math.abs(b.x - x - .5) < b.w && Math.abs(b.y - y - .5) < b.h;
-        const feature = lettering.some(contains) ? 500 : figures.some(b => b.cat && contains(b)) ? (fine ? 105 : 240) : 0;
-        const blank = sum === 9 * 255 ? (fine ? 240 : 75) : 0;
-        const cost = Math.abs(tone - 146) + (fine ? feature + blank : feature || blank);
+        const feature = lettering.some(contains) ? 500 : figures.some(b => b.cat && contains(b)) ? 105 : 0;
+        const blank = sum === 9 * 255 ? 240 : 0;
+        const cost = Math.abs(tone - 146) + feature + blank;
         cells.push({bit: (tone < 146) ^ base.getModule(x, y), cost});
       }
     }
@@ -628,10 +626,10 @@ function trace(ctx, code, base, radius, pixels, step, protectedCells, lettering)
       const cx = x + .5, cy = y + .5;
       const index = (Math.floor(cy * step) * pixels.width + Math.floor(cx * step)) * 4;
       const correction = (pixels.data[index] < 146) !== dark;
-      const protectedInk = protectedCells?.[y * n + x];
+      const protectedInk = protectedCells[y * n + x];
       if (protectedInk && radius < .195) continue;
       const r = protectedInk ? radius - .045
-        : fixed ? (radius < .34 ? .32 : .42) : correction ? Math.max(.22, radius) : radius;
+        : fixed ? .32 : correction ? Math.max(.22, radius) : radius;
       ctx.fillStyle = dark ? ink : 'white';
       if (dark && correction && radius < .29 && !(fixed && radius >= .275)) {
         if (protectedInk === 2) blendDot(ctx, pixels, index, step, cx, cy, r);
@@ -661,12 +659,12 @@ function trace(ctx, code, base, radius, pixels, step, protectedCells, lettering)
       ctx.beginPath();
       ctx.arc(cx, cy, r, 0, Math.PI * 2);
       ctx.fill();
-      if (dark && correction && radius < .34 && !fixed) {
+      if (dark && correction && !fixed) {
         // Join only empty margins of stamps, not their internal pen strokes.
         if (pixels.data[index] !== 255) continue;
         for (const [dx, dy] of [[1, 0], [0, 1]]) {
           if (!code.getModule(x + dx, y + dy) || base.fixed[y + dy][x + dx]) continue;
-          const nearArt = protectedInk || protectedCells?.[(y + dy) * n + x + dx];
+          const nearArt = protectedInk || protectedCells[(y + dy) * n + x + dx];
           if (nearArt && radius < .195) continue;
           const stride = (dx + dy * pixels.width) * 4;
           const mid = index + stride * Math.floor(step / 2);
@@ -788,13 +786,55 @@ function paintInk(source, target, color) {
   ctx.putImageData(image, 0, 0);
 }
 
+// Dense payloads need solid square modules. Keep the drawing outside the four-module quiet zone.
+function drawCompact(ctx, payload, seed, text) {
+  const segments = qrcodegen.QrSegment.makeSegments(payload);
+  // Prefer medium correction until a larger grid would leave under three pixels per module at 390 px.
+  const medium = QrCode.Ecc.MEDIUM;
+  const level = qrcodegen.QrSegment.getTotalBits(segments, 23) <= QrCode.getNumDataCodewords(23, medium) * 8 ? medium : QrCode.Ecc.LOW;
+  const code = QrCode.encodeSegments(segments, level);
+  const n = code.size;
+  const strip = Math.round(n * .12);
+  const side = n + 8 + strip;
+  const step = Math.ceil(1152 / side);
+  ctx.canvas.width = ctx.canvas.height = step * side;
+  ctx.fillStyle = 'white';
+  ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+  ctx.scale(step, step);
+  ctx.fillStyle = ctx.strokeStyle = ink;
+  const left = Math.floor((side - n) / 2);
+  for (let y = 0; y < n; y++) {
+    for (let x = 0; x < n; x++) {
+      if (code.getModule(x, y)) ctx.fillRect(left + x, y + 4, 1, 1);
+    }
+  }
+  const mid = side - strip / 2;
+  ctx.lineCap = ctx.lineJoin = 'round';
+  const pose = seed % cats.length;
+  stamp(ctx, cats[pose], left + strip / 2, mid, strip * .91, -.06);
+  stamp(ctx, cats[(pose + 13) % cats.length], left + n - strip / 2, mid, strip * .91, .06);
+  if (text) {
+    ctx.font = `520 ${strip * .51}px Shantell, sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(text, side / 2, mid, n - 2.2 * strip);
+  } else {
+    for (let i = -1; i <= 1; i++) stamp(ctx, 'paw', side / 2 + i * strip, mid, strip * .48, i * .35);
+  }
+  ctx.resetTransform();
+  return {n, step, compactSide: side};
+}
+
 function drawQR(canvas, url, seed, text = '', minimum = 0) {
   const ctx = canvas.getContext('2d', {willReadFrequently: true});
   const data = new TextEncoder().encode(url);
   const level = QrCode.Ecc.LOW;
   let version = 6;
-  // Leave space for artwork without pushing dense inputs to the maximum grid.
-  while (version < 35 && QrCode.getNumDataCodewords(version, level) < data.length * 3 + 4) version++;
+  // The sketch needs room for padding. Above version 11 its fine modules get too small on phones.
+  while (QrCode.getNumDataCodewords(version, level) < data.length * 3 + 4) {
+    if (version === 11) return drawCompact(ctx, url, seed, text);
+    version++;
+  }
   const base = new SketchCode(version, level, new Array(QrCode.getNumDataCodewords(version, level)).fill(0), seed & 7);
   const n = base.size;
   const step = Math.max(8, Math.ceil(1152 / (n + 8)));
@@ -807,25 +847,23 @@ function drawQR(canvas, url, seed, text = '', minimum = 0) {
   ctx.fillStyle = ctx.strokeStyle = ink;
   ctx.lineCap = ctx.lineJoin = 'round';
   const {lettering, figures} = sketch(ctx, base, text, seed);
-  const protectedCells = n < 65 ? new Uint8Array(n * n) : null;
-  if (protectedCells) {
-    for (const {x, y, w, h, cat} of [...lettering, ...figures]) {
-      for (let j = Math.floor(y - h); j < y + h; j++) {
-        for (let i = Math.floor(x - w); i < x + w; i++) {
-          if (!base.fixed[j][i]) protectedCells[j * n + i] = cat ? 2 : 1;
-        }
+  const protectedCells = new Uint8Array(n * n);
+  for (const {x, y, w, h, cat} of [...lettering, ...figures]) {
+    for (let j = Math.floor(y - h); j < y + h; j++) {
+      for (let i = Math.floor(x - w); i < x + w; i++) {
+        if (!base.fixed[j][i]) protectedCells[j * n + i] = cat ? 2 : 1;
       }
     }
   }
   const pixels = ctx.getImageData(step * 4, step * 4, n * step, n * step);
   const preview = document.createElement('canvas');
-  const proof = n > 85 ? (n + 8) * 5 : 320;
+  const proof = 320;
   preview.width = preview.height = proof;
   const small = preview.getContext('2d', {willReadFrequently:true});
   const scans = (context, w) => jsQR(context.getImageData(0, 0, w, w).data, w, w, {inversionAttempts:'dontInvert'})?.data === url;
-  const radii = n < 65 ? [.165, .195, .22, n > 49 ? .275 : .245, .29, .315] : [.42, .45, .49];
+  const radii = [.165, .195, .22, n > 49 ? .275 : .245, .29, .315];
   // A different QR mask moves conflicting bits without changing the drawing.
-  for (let attempt = 0; attempt < (n < 65 ? 2 : 1); attempt++) {
+  for (let attempt = 0; attempt < 2; attempt++) {
     const pattern = attempt ? new SketchCode(version, level, new Array(QrCode.getNumDataCodewords(version, level)).fill(0), (base.mask + attempt * 3) % 8) : base;
     const code = fitSketch(data, pattern, pixels, step, lettering, figures);
     for (const radius of radii) {

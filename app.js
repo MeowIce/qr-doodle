@@ -30,6 +30,7 @@ urlInput.defaultValue = 'https://meowsmp.net';
 caption.defaultValue = 'Ghé qua website của tui coi nha ^^';
 let current = '';
 let artworkSeed = null;
+let compactSide = 0;
 const handwriting = document.fonts.load('520 100px Shantell', 'Mèo Mướp');
 let revision = 0;
 
@@ -238,33 +239,36 @@ async function generate(payload, previousSeed = null) {
       if (previousSeed === null || minimum) {
         layout = drawQR(master, payload, seed, message, minimum);
         if (!layout) continue attempts;
+        compactSide = layout.compactSide || 0;
       }
-      if (animate) qr.style.opacity = '0';
+      if (animate && !compactSide) qr.style.opacity = '0';
       paintInk(master, qr, color);
       artworkSeed = seed;
-      const output = color === ink && size.value === '0' ? qr : sizeQR(qr, Number(size.value), payload);
+      const output = !compactSide && color === ink && size.value === '0' ? qr : sizeQR(qr, Number(size.value), payload);
       if (!output) {
-        if (!inks.querySelector(':checked') && size.value === '0') break attempts;
+        if (compactSide || (!inks.querySelector(':checked') && size.value === '0')) break attempts;
         continue;
       }
       const png = new Image();
       png.src = output.toDataURL('image/png');
       await png.decode();
       if (request !== revision) return;
-      const width = Math.min(output.width, Math.max(320, Math.round(qr.getBoundingClientRect().width), qr.width > 1200 ? 900 : 0));
+      const width = Math.min(output.width, Math.max(320, Math.round(qr.getBoundingClientRect().width), compactSide * 3));
       const proof = document.createElement('canvas');
       proof.width = proof.height = width;
       const ctx = proof.getContext('2d');
+      if (compactSide) ctx.imageSmoothingQuality = 'high';
       ctx.drawImage(png, 0, 0, width, width);
       if (jsQR(ctx.getImageData(0, 0, width, width).data, width, width, {inversionAttempts:'dontInvert'})?.data === payload) {
         downloadURL = png.src;
         valid = true;
         break attempts;
       }
+      if (compactSide) break attempts;
     }
   }
   save.disabled = !valid;
-  if (valid && animate) {
+  if (valid && animate && !compactSide) {
     // Wait for the preview on narrow screens, then draw this layout only once.
     const threshold = Math.min(.65, innerHeight * .8 / qr.clientHeight);
     inView = new IntersectionObserver((entries, observer) => {

@@ -75,7 +75,7 @@ input::placeholder,textarea::placeholder{color:#736d69;opacity:1}
 .privacy,#status{display:flex;align-items:center;gap:7px;font-size:15px;font-weight:700;margin-top:17px;color:#59421d}
 .privacy svg{width:18px;height:18px}
 .result{width:42%;max-width:439px;margin-right:1%;position:relative;flex:none}
-.peek{position:absolute;width:62%;left:19%;top:0;transform:translateY(-70%);z-index:1;pointer-events:none}
+.peek{position:absolute;width:62%;left:19%;top:0;transform:translateY(-92%);z-index:1;pointer-events:none}
 .paper{border:3px solid var(--ink);border-radius:29px;box-shadow:7px 8px var(--ink);padding:2.5% 5% 5%;overflow:hidden}
 .drawing{position:relative;width:106%;margin:0 -3%}
 #qr{display:block;width:100%;height:auto;aspect-ratio:1}
@@ -123,8 +123,7 @@ ol{padding-left:21px}li+li{margin-top:12px}
 .contrast,.size{display:flex;align-items:center;gap:12px;font-weight:850;min-height:44px}
 #contrast{height:40px;accent-color:var(--ink);cursor:pointer;margin:0;min-width:0}
 #contrastValue{min-width:4ch;text-align:right;font-variant-numeric:tabular-nums}
-.contrast + .create{margin-top:10px}
-.size{justify-content:space-between;margin:0 0 14px}
+.size{justify-content:space-between;margin-top:4px}
 #size{background:#fff5d6;border:2px solid var(--ink);border-radius:11px;font:inherit;color:inherit;cursor:pointer;padding:8px}
 #size:focus-visible,#contrast:focus-visible{outline:3px solid #185aca;outline-offset:3px}
 @media(max-width:460px){.contrast,.size,#pasteImage{gap:6px;font-size:14px}#pasteImage{padding:0 10px}.upload>svg{display:none}#size{padding:7px 3px}.upload{font-size:14px}}
