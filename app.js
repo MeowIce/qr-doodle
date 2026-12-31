@@ -246,7 +246,7 @@ async function generate(payload, previousSeed = null) {
       artworkSeed = seed;
       const output = !compactSide && color === ink && size.value === '0' ? qr : sizeQR(qr, Number(size.value), payload);
       if (!output) {
-        if (compactSide || (!inks.querySelector(':checked') && size.value === '0')) break attempts;
+        if (!inks.querySelector(':checked') && size.value === '0') break attempts;
         continue;
       }
       const png = new Image();
@@ -264,7 +264,6 @@ async function generate(payload, previousSeed = null) {
         valid = true;
         break attempts;
       }
-      if (compactSide) break attempts;
     }
   }
   save.disabled = !valid;

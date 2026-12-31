@@ -5,8 +5,8 @@
 <link rel="stylesheet" href="style.css">
 <canvas hidden></canvas><pre>Đang kiểm tra…</pre>
 <script src="vendor/qrcodegen.js"></script>
-<script src="vendor/jsQR.js"></script>
-<script src="draw.js?v=qr-scan"></script>
+<script src="vendor/jsQR.js?v=align23"></script>
+<script src="draw.js?v=qr-cat"></script>
 <script>
 const canvas = document.querySelector('canvas');
 const results = document.querySelector('pre');
@@ -55,8 +55,31 @@ async function test() {
       if (result?.data !== url) throw Error(`Sai liên kết ở mẫu ${seed}: ${url}`);
     }
   }
+  // Changing only the pose must change the matrix artwork, not the quiet zone or alignment marks.
+  for (const payload of ['1'.repeat(107), 'x'.repeat(120), 'Mèo '.repeat(84), 'x'.repeat(1273)]) {
+    const {n, step, compactSide} = drawQR(canvas, payload, 0, 'Mực Mèo');
+    const art = canvas.getContext('2d');
+    const first = art.getImageData(0, 0, canvas.width, canvas.height).data;
+    drawQR(canvas, payload, 1, 'Mực Mèo');
+    const second = art.getImageData(0, 0, canvas.width, canvas.height).data;
+    const left = Math.floor((compactSide - n) / 2);
+    const version = (n - 17) / 4;
+    const level = QrCode.Ecc.LOW;
+    const {fixed} = new SketchCode(version, level, new Array(QrCode.getNumDataCodewords(version, level)).fill(0), 0);
+    let changed = 0;
+    for (let i = 0; i < first.length; i += 4) {
+      if (first[i] === second[i]) continue;
+      const x = Math.floor((i / 4 % canvas.width) / step) - left;
+      const y = Math.floor(i / 4 / canvas.width / step) - 4;
+      if (x < 0 || y < 0 || x >= n || y >= n || fixed[y][x]) {
+        throw Error('Mèo đè lên vùng bảo vệ mã QR');
+      }
+      changed++;
+    }
+    if (changed < step * step) throw Error('Thiếu mèo trong vùng mã QR dài');
+  }
   // Camera previews have far fewer pixels than the downloaded PNG.
-  for (const length of [120, 420, 800, 1273]) {
+  for (const length of [120, 420, 800, 1080, 1273]) {
     const payload = ('https://example.org/' + 'qRs4Tu/%32-x?=&a'.repeat(100)).slice(0, length);
     const layout = drawQR(canvas, payload, 42, 'Ghé qua website của tui coi nha ^^');
     if (!layout) throw Error(`Không tạo được mã dài ${length} byte`);

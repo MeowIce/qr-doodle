@@ -786,8 +786,8 @@ function paintInk(source, target, color) {
   ctx.putImageData(image, 0, 0);
 }
 
-// Dense payloads need solid square modules. Keep the drawing outside the four-module quiet zone.
-function drawCompact(ctx, payload, seed, text) {
+// Leave the dense grid square and reserve a small gap between alignment marks for the cat.
+function drawCompact(ctx, payload, seed, text, minimum) {
   const segments = qrcodegen.QrSegment.makeSegments(payload);
   // Prefer medium correction until a larger grid would leave under three pixels per module at 390 px.
   const medium = QrCode.Ecc.MEDIUM;
@@ -808,11 +808,21 @@ function drawCompact(ctx, payload, seed, text) {
       if (code.getModule(x, y)) ctx.fillRect(left + x, y + 4, 1, 1);
     }
   }
-  const mid = side - strip / 2;
+  const positions = code.getAlignmentPatternPositions();
+  const gap = Math.floor((positions.length - 1) / 2);
+  const a = positions[gap], b = positions[gap + 1];
+  const center = Math.floor((a + b) / 2);
+  const fraction = level === QrCode.Ecc.MEDIUM ? .19 : .13;
+  const radius = Math.min(Math.floor((b - a - 6) / 2), Math.floor(n * fraction / 2));
+  const half = Math.max(2, radius - (minimum >= .29 ? 2 : minimum ? 1 : 0));
+  const width = half * 2 + 1;
+  const x = left + center, y = 4 + Math.floor(n / 2);
+  ctx.fillStyle = 'white';
+  ctx.fillRect(x - half, y - half, width, width);
+  ctx.fillStyle = ink;
   ctx.lineCap = ctx.lineJoin = 'round';
-  const pose = seed % cats.length;
-  stamp(ctx, cats[pose], left + strip / 2, mid, strip * .91, -.06);
-  stamp(ctx, cats[(pose + 13) % cats.length], left + n - strip / 2, mid, strip * .91, .06);
+  stamp(ctx, cats[seed % cats.length], x + .5, y + .5, width - .6, 0);
+  const mid = side - strip / 2;
   if (text) {
     ctx.font = `520 ${strip * .51}px Shantell, sans-serif`;
     ctx.textAlign = 'center';
@@ -832,7 +842,7 @@ function drawQR(canvas, url, seed, text = '', minimum = 0) {
   let version = 6;
   // The sketch needs room for padding. Above version 11 its fine modules get too small on phones.
   while (QrCode.getNumDataCodewords(version, level) < data.length * 3 + 4) {
-    if (version === 11) return drawCompact(ctx, url, seed, text);
+    if (version === 11) return drawCompact(ctx, url, seed, text, minimum);
     version++;
   }
   const base = new SketchCode(version, level, new Array(QrCode.getNumDataCodewords(version, level)).fill(0), seed & 7);
