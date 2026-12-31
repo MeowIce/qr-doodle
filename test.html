@@ -75,6 +75,28 @@ async function test() {
       throw Error(`Mèo bên phải bị thiếu hoặc đè lên ô định vị: ${seed}`);
     }
   }
+  // A dot, a horizontal stroke, a vertical stroke and an elbow on blank paper.
+  for (const row of base.modules) row.fill(false);
+  for (const [x, y] of [[10, 12], [14, 12], [15, 12], [19, 12], [19, 13], [23, 12], [24, 12], [24, 13], [7, 16], [7, 17]]) {
+    base.modules[y][x] = true;
+  }
+  const step = 24;
+  small.width = small.height = base.size * step;
+  ctx.fillStyle = 'white';
+  ctx.fillRect(0, 0, small.width, small.height);
+  ctx.save();
+  ctx.scale(step, step);
+  ctx.strokeStyle = ink;
+  trace(ctx, base, base, .22, ctx.getImageData(0, 0, small.width, small.height), step, new Uint8Array(base.size ** 2));
+  ctx.restore();
+  const dark = (x, y) => ctx.getImageData(x * step, y * step, 1, 1).data[0] < 146;
+  if (!dark(10.5, 12.5) || dark(10.05, 12.05)) throw Error('Chấm rời bị biến thành mèo');
+  if (!dark(7.5, 17) || dark(7.05, 16.05)) throw Error('Nét sát dải định thời bị mất hoặc mọc tai');
+  for (const x of [14, 19, 23]) {
+    if (!dark(x + .5, 12.5) || !dark(x + .05, 12.05) || !dark(x + .95, 12.05)) {
+      throw Error(`Thiếu tai mèo hoặc mất tâm nét QR tại cột ${x}`);
+    }
+  }
   const layout = captionLayout(canvas.getContext('2d'), message, [6, 34], 41, () => .5);
   const sizes = layout.map(line => line.sy);
   if (Math.min(...sizes) < .038 || Math.max(...sizes) !== Math.min(...sizes)) {

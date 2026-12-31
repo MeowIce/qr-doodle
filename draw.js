@@ -558,9 +558,26 @@ function fitSketch(data, base, pixels, step, lettering, figures) {
   return new QrCode(v, level, words, base.mask);
 }
 
+// A solid center keeps the module dark even when the eyes shrink to one pixel.
+const strokeHead = new Path2D('M-.57-.22 Q-.64-.82-.52-.77 L-.19-.43 Q0-.47.19-.43 L.52-.77 Q.64-.82.57-.22 C.91.71-.91.71-.57-.22Z');
+const strokeEyes = new Path2D('M-.34-.11a.11.135 0 1 0 .22 0a.11.135 0 1 0-.22 0 M.12-.11a.11.135 0 1 0 .22 0a.11.135 0 1 0-.22 0');
+const strokeWink = new Path2D('M-.36-.2 Q-.24-.09-.13-.18 L-.14-.06 Q-.28.03-.36-.2Z M.12-.11a.11.135 0 1 0 .22 0a.11.135 0 1 0-.22 0');
+const strokeWhiskers = new Path2D('M-.48.04l-.38-.07M-.47.18l-.35.11M.48.04l.37-.1M.47.18l.33.13');
+
 function trace(ctx, code, base, radius, pixels, step, protectedCells) {
   const n = code.size;
   const squares = [[0, 0, 7], [n - 7, 0, 7], [0, n - 7, 7]];
+  const heads = [];
+  function addHead(x, y) {
+    // Keep ears and whiskers off timing marks, alignment squares and the quiet zone.
+    if (!x || !y || x === n - 1 || code.getModule(x, y - 1)) return false;
+    for (let i = x - 1; i <= x + 1; i++) {
+      if (base.fixed[y][i] || base.fixed[y - 1][i]) return false;
+    }
+    if (protectedCells[(y - 1) * n + x] || heads.some(h => Math.abs(h.x - x) < 3 && Math.abs(h.y - y) < 3)) return false;
+    heads.push({x, y});
+    return true;
+  }
   const a = code.getAlignmentPatternPositions();
   for (const x of a) for (const y of a) {
     if (x === 6 && (y === 6 || y === n - 7) || y === 6 && x === n - 7) continue;
@@ -600,9 +617,21 @@ function trace(ctx, code, base, radius, pixels, step, protectedCells) {
           ctx.moveTo(cx, cy);
           ctx.lineTo(cx + dx, cy + dy);
           ctx.stroke();
+          if (!nearArt && !addHead(x, y) && dx) addHead(x + 1, y);
         }
       }
     }
+  }
+  for (const {x, y} of heads) {
+    ctx.save();
+    ctx.translate(x + .5, y + .5);
+    ctx.fillStyle = ink;
+    ctx.fill(strokeHead);
+    ctx.lineWidth = .095;
+    ctx.stroke(strokeWhiskers);
+    ctx.fillStyle = 'white';
+    ctx.fill((x + y) % 3 ? strokeEyes : strokeWink);
+    ctx.restore();
   }
   for (const [x, y, size] of squares) {
     ctx.fillStyle = 'white';
