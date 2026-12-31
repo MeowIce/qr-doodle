@@ -711,6 +711,24 @@ function trace(ctx, code, base, radius, pixels, step, protectedCells, lettering)
   }
 }
 
+async function readQRImage(file) {
+  const bitmap = await createImageBitmap(file);
+  const canvas = document.createElement('canvas');
+  // Bound jsQR's pixel buffers for phone photos. Keep smaller QR exports at native size.
+  const scale = Math.min(1, 1800 / Math.max(bitmap.width, bitmap.height));
+  const width = canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+  const height = canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = 'white';
+  ctx.fillRect(0, 0, width, height);
+  ctx.drawImage(bitmap, 0, 0, width, height);
+  bitmap.close();
+  const code = jsQR(ctx.getImageData(0, 0, width, height).data, width, height, {inversionAttempts: 'attemptBoth'});
+  // jsQR returns empty text for undecodable byte chunks. Never import a partial message.
+  if (!code || code.chunks.some(chunk => chunk.bytes?.length && !chunk.text)) return null;
+  return code.data;
+}
+
 // Always tint the original, never a previous tint. Preserve antialiased edges.
 function paintInk(source, target, color) {
   const width = source.width;

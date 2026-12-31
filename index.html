@@ -6,11 +6,11 @@
   <meta name="theme-color" content="#ffdf78">
   <title>Mực Mèo — Tạo mã QR mèo vẽ tay</title>
   <link rel="icon" href="meo.svg">
-  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="style.css?v=qr-image">
   <script defer src="vendor/qrcodegen.js"></script>
   <script defer src="vendor/jsQR.js"></script>
-  <script defer src="draw.js"></script>
-  <script defer src="app.js"></script>
+  <script defer src="draw.js?v=qr-image"></script>
+  <script defer src="app.js?v=qr-image"></script>
 </head>
 <body>
   <header>
@@ -27,11 +27,12 @@
     <section class="intro">
       <h1><b data-en="Hand-drawn">Tạo mã QR</b><br><span><b data-en="cat QR codes">mèo vẽ tay</b><svg class="underline" viewBox="0 0 366 26"><path d="M4 19Q153 -5 359 12Q199 9 70 23"/></svg></span><svg class="accents" viewBox="0 0 52 60"><path d="M10 27 5 4M25 31 39 9M34 45 49 41"/></svg></h1>
       <svg class="arrow" viewBox="0 0 132 104"><path d="M5 94C59 90 91 42 68 34C48 27 37 67 75 63Q97 62 124 11M100 19 125 7 126 34"/></svg>
-      <p class="lead" data-en="Turn a link or text into a QR code. Get a new drawing every time.">Tạo mã từ liên kết hoặc văn bản. Mỗi lần tạo là một bức vẽ khác.</p>
+      <p class="lead" data-en="Start with a link, text or a QR image. Get a new drawing every time.">Tạo mã từ liên kết, văn bản hoặc ảnh QR. Mỗi lần tạo là một bức vẽ khác.</p>
       <form novalidate>
         <fieldset id="mode" aria-label="Nội dung khi quét mã">
           <label><input type="radio" name="mode" value="url" checked><span data-en="Link">Liên kết</span></label>
           <label><input type="radio" name="mode" value="text"><span data-en="Plain text">Văn bản</span></label>
+          <label><input type="radio" name="mode" value="image"><span data-en="QR image">Ảnh QR</span></label>
         </fieldset>
         <div class="input payload">
           <svg viewBox="0 0 24 24"><path d="M9.6 14.4 14.4 9.6M10 7.3l2.3-2.4a4.8 4.8 0 1 1 6.8 6.8L16.7 14M14 16.7l-2.3 2.4a4.8 4.8 0 0 1-6.8-6.8L7.3 10"/></svg>
@@ -39,6 +40,12 @@
           <textarea id="text" aria-label="Văn bản khi quét mã" aria-describedby="error" placeholder="Nhập văn bản, có thể xuống dòng" rows="3" required disabled hidden></textarea>
           <button id="paste" type="button" title="Dán từ bộ nhớ tạm" aria-label="Dán từ bộ nhớ tạm"><svg viewBox="0 0 24 24"><rect x="8" y="2" width="8" height="5" rx="2"/><path d="M8 4H6q-2 0-2 2v14q0 2 2 2h12q2 0 2-2V6q0-2-2-2h-2M9 12h6m-6 4h4"/></svg></button>
         </div>
+        <label class="input upload" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="9" cy="9" r="2"/><path d="m4 18 5-5 3 3 4-5 5 6"/></svg>
+          <span id="filename" dir="auto"></span>
+          <span data-en="Choose QR image">Chọn ảnh có mã QR</span>
+          <input id="image" type="file" accept="image/*" aria-describedby="error" disabled>
+        </label>
         <p id="error" role="alert"></p>
         <div class="input caption">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7V4h16v3M12 4v16m-4 0h8"/></svg>
@@ -81,12 +88,14 @@
     <button class="close" aria-label="Đóng"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></svg></button>
     <h2 id="guide" data-en="How to create a QR code">Cách tạo mã QR</h2>
     <ol lang="vi">
-      <li>Chọn <b>Liên kết</b> để nhập địa chỉ web hoặc <b>Văn bản</b> để lưu nguyên nội dung nhiều dòng. Lời nhắn bên dưới (tối đa 48 ký tự) chỉ hiện trên ảnh, không nằm trong nội dung quét.</li>
+      <li>Nhập <b>Liên kết</b> hoặc <b>Văn bản</b>. Nếu đã có mã, chọn <b>Ảnh QR</b> rồi chọn ảnh chứa một mã rõ nét. Mực Mèo tự vẽ lại mã, giữ nguyên nội dung quét.</li>
+      <li>Lời nhắn tùy chọn (tối đa 48 ký tự) chỉ hiện trên ảnh.</li>
       <li>Chọn <b>Tạo mã QR</b>. Bấm lại hoặc chọn <b>Đổi mẫu</b> để mèo vẽ một bố cục mới.</li>
       <li>Chọn <b>Tải PNG</b> để lưu ảnh. Giữ viền trắng quanh mã và quét thử bằng điện thoại trước khi in.</li>
     </ol>
     <ol lang="en" hidden>
-      <li>Choose <b>Link</b> for a web address or <b>Plain text</b> for a message with line breaks. The optional caption (up to 48 characters) appears on the image only. It isn’t part of the scanned content.</li>
+      <li>Enter a <b>Link</b> or <b>Plain text</b>. Already have a code? Select <b>QR image</b> and choose a clear picture of one code. Mực Mèo redraws it automatically with the same content.</li>
+      <li>The optional caption (up to 48 characters) appears on the image only.</li>
       <li>Select <b>Create QR code</b>. Select it again or use <b>Shuffle</b> for a different drawing.</li>
       <li>Select <b>Save PNG</b>. Keep the white border and scan the code with your phone before printing.</li>
     </ol>

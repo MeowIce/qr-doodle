@@ -6,7 +6,7 @@
 <canvas hidden></canvas><pre>Đang kiểm tra…</pre>
 <script src="vendor/qrcodegen.js"></script>
 <script src="vendor/jsQR.js"></script>
-<script src="draw.js"></script>
+<script src="draw.js?v=qr-image"></script>
 <script>
 const canvas = document.querySelector('canvas');
 const results = document.querySelector('pre');
@@ -64,6 +64,16 @@ async function test() {
   if (jsQR(ctx.getImageData(0, 0, small.width, small.height).data, small.width, small.height)?.data !== plain) {
     throw Error('Văn bản mất dấu, khoảng trắng hoặc xuống dòng');
   }
+  const asPNG = source => new Promise(resolve => source.toBlob(resolve));
+  const imported = await readQRImage(await asPNG(canvas));
+  if (imported !== plain || !drawQR(canvas, imported, 42, 'Mực Mèo')) throw Error('Ảnh QR không giữ nguyên văn bản');
+  if (await readQRImage(await asPNG(canvas)) !== plain) throw Error('Mã vẽ lại sai nội dung gốc');
+  ctx.filter = 'invert(1)';
+  ctx.drawImage(canvas, 0, 0);
+  ctx.filter = 'none';
+  if (await readQRImage(await asPNG(small)) !== plain) throw Error('Không đọc được mã sáng trên nền tối');
+  ctx.clearRect(0, 0, small.width, small.height);
+  if (await readQRImage(await asPNG(small)) !== null) throw Error('Nhận nhầm ảnh trống thành mã QR');
   const message = 'Ghé qua website của tui coi nha ^^';
   const sample = 'https://meowsmp.net';
   const base = new SketchCode(6, QrCode.Ecc.LOW, new Array(QrCode.getNumDataCodewords(6, QrCode.Ecc.LOW)).fill(0), 0);
@@ -160,7 +170,7 @@ async function test() {
   const before = canvas.toDataURL();
   drawQR(canvas, link, 42, 'Mướp');
   if (before === canvas.toDataURL()) throw Error('Đổi chữ nhưng ảnh không thay đổi');
-  results.textContent = `Đạt: ${cats.length} dáng mèo, ${extras.length} họa tiết, chấm mèo, dấu chân, tim, sao, giữ bố cục khi đổi màu, chữ Việt và 20 ảnh PNG quét đúng nội dung.`;
+  results.textContent = `Đạt: ${cats.length} dáng mèo, ${extras.length} họa tiết, chấm mèo, dấu chân, tim, sao, đổi màu, chữ Việt, nhập ảnh QR và 20 ảnh PNG quét đúng nội dung.`;
 }
 test().catch(error => {results.textContent = error.stack; throw error;});
 </script>

@@ -2,6 +2,8 @@
 
 const urlInput = document.querySelector('#url');
 const textInput = document.querySelector('#text');
+const imageInput = document.querySelector('#image');
+const filename = document.querySelector('#filename');
 const mode = document.querySelector('#mode');
 let input = urlInput;
 const caption = document.querySelector('#caption');
@@ -29,6 +31,11 @@ const language = document.querySelector('#language');
 const labels = document.querySelectorAll('[data-en]');
 for (const el of labels) el.dataset.vi = el.textContent;
 const messages = {
+  chooseImage: ['Chọn ảnh chứa một mã QR để vẽ lại.', 'Choose an image with one QR code to redraw it.'],
+  readingImage: ['Đang đọc mã QR trong ảnh…', 'Reading the QR code…'],
+  invalidImage: ['Không mở được ảnh. Hãy thử ảnh PNG hoặc JPEG.', 'Couldn’t open this image. Try a PNG or JPEG.'],
+  noQR: ['Không đọc được mã QR. Thử cắt ảnh quanh mã và giữ viền trắng.', 'Couldn’t read the QR code. Crop around it and keep the white border.'],
+  imageOK: ['Đã quét thử, nội dung khớp với mã gốc.', 'Verified: the new code matches the original.'],
   update: ['Chọn “Tạo mã QR” để cập nhật hình.', 'Select “Create QR code” to update the drawing.'],
   empty: ['Nhập nội dung để tạo mã mới.', 'Enter a link or text to create a QR code.'],
   tooLong: ['Nội dung quá dài ({bytes}/1273 byte UTF-8).', 'Content too long ({bytes}/1273 UTF-8 bytes).'],
@@ -183,13 +190,13 @@ function invalidate() {
   showMessage(error, '');
   input.removeAttribute('aria-invalid');
   statusLine.classList.remove('ok');
-  showMessage(statusLine, input.value.trim() ? 'update' : 'empty');
+  showMessage(statusLine, input.value.trim() ? 'update' : input === imageInput ? 'chooseImage' : 'empty');
 }
 
 async function generate(payload, previousSeed = null) {
   invalidate();
   const bytes = payload ? new TextEncoder().encode(payload).length : 0;
-  if (!payload?.trim() || bytes > 1273) {
+  if (!payload || (input === textInput && !payload.trim()) || bytes > 1273) {
     showMessage(error, bytes > 1273 ? 'tooLong' : input === textInput ? 'missingText' : 'invalidLink', bytes);
     input.setAttribute('aria-invalid', 'true');
     input.focus();
@@ -257,19 +264,49 @@ async function generate(payload, previousSeed = null) {
   shuffle.disabled = false;
   statusLine.classList.toggle('ok', valid);
   if (!valid) showMessage(statusLine, inks.querySelector(':checked') ? 'retry' : 'darker');
-  else showMessage(statusLine, bytes > 160 ? 'fullSize' : input === textInput ? 'textOK' : 'linkOK');
+  else showMessage(statusLine, bytes > 160 ? 'fullSize' : input === imageInput ? 'imageOK' : input === textInput ? 'textOK' : 'linkOK');
 }
 
 function selectMode() {
-  input = mode.querySelector(':checked').value === 'text' ? textInput : urlInput;
-  for (const field of [urlInput, textInput]) field.hidden = field.disabled = field !== input;
+  input = document.getElementById(mode.querySelector(':checked').value);
+  for (const field of [urlInput, textInput, imageInput]) field.hidden = field.disabled = field !== input;
+  urlInput.parentElement.hidden = input === imageInput;
+  imageInput.parentElement.hidden = input !== imageInput;
   invalidate();
 }
 mode.onchange = selectMode;
 for (const field of [urlInput, textInput, caption]) field.addEventListener('input', invalidate);
-function createQR() {
-  generate(input === textInput ? input.value : getLink(input.value));
+async function createQR() {
+  if (input !== imageInput) return generate(input === textInput ? input.value : getLink(input.value));
+  invalidate();
+  const file = imageInput.files[0];
+  if (!file) {
+    imageInput.focus();
+    imageInput.click();
+    return;
+  }
+  const request = revision;
+  showMessage(statusLine, 'readingImage');
+  let payload;
+  try {
+    payload = await readQRImage(file);
+  } catch (err) {
+    if (err.name !== 'InvalidStateError' && err.name !== 'EncodingError') throw err;
+  }
+  if (request !== revision) return;
+  if (!payload) {
+    imageInput.setAttribute('aria-invalid', 'true');
+    showMessage(statusLine, 'chooseImage');
+    showMessage(error, payload === undefined ? 'invalidImage' : 'noQR');
+    return;
+  }
+  return generate(payload);
 }
+imageInput.onchange = () => {
+  filename.textContent = imageInput.files[0]?.name ?? '';
+  if (imageInput.files.length) createQR();
+  else invalidate();
+};
 document.querySelector('form').addEventListener('submit', event => {
   event.preventDefault();
   createQR();
