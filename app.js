@@ -273,12 +273,16 @@ async function render(payload, previous, request) {
   const tinted = color === ink ? null : document.createElement('canvas');
   let source;
   for (const seed of previous ? [previous.seed, ...seeds] : seeds) {
+    let compact = false;
+    // Only compact layouts can reduce the cat without changing the stroke width.
     for (const minimum of [0, .22, .29]) {
+      if (minimum === .22 && !compact) continue;
       const reuse = !minimum && seed === previous?.seed && font === previous.font;
       const base = reuse ? previous.base : (source ??= document.createElement('canvas'));
       const layout = reuse ? previous.layout : await drawQR(base, payload, seed, message, minimum, font, cancelled);
       if (cancelled()) return;
       if (!layout) break;
+      compact = !!layout.compactSide;
       if (tinted) paintInk(base, tinted, color);
       const output = !layout.compactSide && !tinted && !width ? base : await sizeQR(tinted ?? base, width, payload);
       if (cancelled()) return;

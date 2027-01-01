@@ -636,7 +636,6 @@ function trace(ctx, code, base, radius, pixels, step, protectedCells, lettering)
       const index = (Math.floor(cy * step) * pixels.width + Math.floor(cx * step)) * 4;
       const correction = (pixels.data[index] < 146) !== dark;
       const protectedInk = protectedCells[y * n + x];
-      if (protectedInk && radius < .195) continue;
       const r = protectedInk ? radius - .045
         : fixed ? .32 : correction ? Math.max(.22, radius) : radius;
       ctx.fillStyle = dark ? ink : 'white';
@@ -674,7 +673,6 @@ function trace(ctx, code, base, radius, pixels, step, protectedCells, lettering)
         for (const [dx, dy] of [[1, 0], [0, 1]]) {
           if (!code.getModule(x + dx, y + dy) || base.fixed[y + dy][x + dx]) continue;
           const nearArt = protectedInk || protectedCells[(y + dy) * n + x + dx];
-          if (nearArt && radius < .195) continue;
           const stride = (dx + dy * pixels.width) * 4;
           const mid = index + stride * Math.floor(step / 2);
           if (pixels.data[index + stride * step] !== 255 || pixels.data[mid] !== 255) continue;
@@ -880,11 +878,14 @@ async function sizeQR(source, width, payload) {
   ctx.imageSmoothingQuality = 'high';
   ctx.drawImage(source, 0, 0, side, side);
   if (await matches()) return output;
-  // Shift the sampling grid without cropping or changing the requested dimensions.
+  // Try both sampling phases without cropping or changing the requested dimensions.
   ctx.fillStyle = 'white';
-  ctx.fillRect(0, 0, side, side);
-  ctx.drawImage(source, 2, 2, side - 4, side - 4);
-  return await matches() ? output : null;
+  for (const inset of [1, 2]) {
+    ctx.fillRect(0, 0, side, side);
+    ctx.drawImage(source, inset, inset, side - 2 * inset, side - 2 * inset);
+    if (await matches()) return output;
+  }
+  return null;
 }
 
 // Always tint the original, never a previous tint. Preserve antialiased edges.
@@ -997,13 +998,16 @@ async function drawQR(canvas, url, seed, text = '', minimum = 0, font = penFont,
   }
   const pixels = ctx.getImageData(step * 4, step * 4, n * step, n * step);
   const preview = document.createElement('canvas');
-  const proof = 320;
-  preview.width = preview.height = proof;
   const small = preview.getContext('2d', {willReadFrequently:true});
   const scans = async (context, w) => (await scanPixels(context.getImageData(0, 0, w, w)))?.data === url;
-  // Thin dots can vanish under the smoothing used to display downscaled PNGs.
-  if (dense) small.imageSmoothingQuality = 'high';
-  const radii = dense ? [.29, .35, .39] : [.165, .195, .22, n > 49 ? .275 : .245, .29, .315];
+  function previewScans(side) {
+    preview.width = preview.height = side;
+    if (dense) small.imageSmoothingQuality = 'high';
+    small.drawImage(canvas, 0, 0, side, side);
+    return scans(small, side);
+  }
+  // Smaller cores disappear on some rasterizers, even when a single preview passes.
+  const radii = dense ? [.29, .35, .39] : [.22, n > 49 ? .275 : .245, .29, .315];
   // A different QR mask moves conflicting bits without changing the drawing.
   for (let attempt = 0; attempt < 2; attempt++) {
     const pattern = attempt ? new SketchCode(version, level, new Array(QrCode.getNumDataCodewords(version, level)).fill(0), (base.mask + attempt * 3) % 8) : base;
@@ -1015,8 +1019,9 @@ async function drawQR(canvas, url, seed, text = '', minimum = 0, font = penFont,
       ctx.setTransform(step, 0, 0, step, step * 4, step * 4);
       trace(ctx, code, pattern, radius, pixels, step, protectedCells, lettering);
       ctx.resetTransform();
-      small.drawImage(canvas, 0, 0, proof, proof);
-      if (await scans(small, proof) && !cancelled() && await scans(ctx, width)) return {figures, lettering, n, step};
+      if (await previewScans(320) && !cancelled() && await previewScans(410) && !cancelled() && await scans(ctx, width)) {
+        return {figures, lettering, n, step};
+      }
       if (cancelled()) return false;
     }
   }
