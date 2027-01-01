@@ -15,7 +15,28 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  check:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check QR rendering and browser controls
+        env:
+          BASE_URL: http://127.0.0.1:8769/
+          NODE_PATH: ${{ runner.temp }}/browser/node_modules
+        run: |
+          npm install --prefix "$RUNNER_TEMP/browser" --ignore-scripts playwright-core@1.56.1
+          python3 -m http.server 8769 --bind 127.0.0.1 &
+          server=$!
+          trap 'kill "$server"' EXIT
+          curl --fail --silent --show-error --retry 5 --retry-connrefused "$BASE_URL" -o /dev/null
+          CHROME_PATH="$(command -v google-chrome)" node .github/check.cjs
+
   deploy:
+    needs: check
     runs-on: ubuntu-24.04-arm
     environment:
       name: github-pages

@@ -466,7 +466,11 @@ function inkCells(base, pixels, step, lettering, figures) {
 
 // A QR parity bit can be changed by toggling padding, never by editing the URL.
 // Record how each padding bit affects the parity of a single QR block.
+const parityCache = new Map();
 function parityColumns(length, divisor) {
+  // QR uses one generator per correction length; only sketch versions 6–11 reach here.
+  const key = `${length}:${divisor.length}`;
+  if (parityCache.has(key)) return parityCache.get(key);
   const columns = [];
   const unit = new Array(length).fill(0);
   for (let i = 0; i < length; i++) {
@@ -479,6 +483,7 @@ function parityColumns(length, divisor) {
       columns.push(bits);
     }
   }
+  parityCache.set(key, columns);
   return columns;
 }
 
@@ -537,7 +542,6 @@ function fitSketch(data, base, pixels, step, lettering, figures) {
   });
   const padding = (header + data.length + 1) * 8;
   const divisor = QrCode.reedSolomonComputeDivisor(checks);
-  const columns = new Map();
   const short = Math.floor(length / count);
   const shortBlocks = count - length % count;
   let offset = 0;
@@ -553,8 +557,7 @@ function fitSketch(data, base, pixels, step, lettering, figures) {
       }
       const part = words.slice(offset, offset + len);
       for (let i = start; i < len * 8; i++) part[i >> 3] |= block[i].bit << (7 - i % 8);
-      if (!columns.has(len)) columns.set(len, parityColumns(len, divisor));
-      fitBlock(part, block, start, divisor, columns.get(len));
+      fitBlock(part, block, start, divisor, parityColumns(len, divisor));
       for (let i = 0; i < len; i++) words[offset + i] = part[i];
     }
     offset += len;
@@ -716,21 +719,142 @@ function trace(ctx, code, base, radius, pixels, step, protectedCells, lettering)
 }
 
 async function readQRImage(file) {
-  const bitmap = await createImageBitmap(file);
+  if (file.size > 15 * 1024 * 1024) throw new DOMException('Image file too large', 'QuotaExceededError');
+  const [w, h] = await imageDimensions(file);
+  if (!w || !h) throw new DOMException('Invalid image dimensions', 'InvalidStateError');
+  if (w * h > maxImportPixels) throw new DOMException('Too many pixels', 'QuotaExceededError');
+
+  const scale = Math.min(1, 2048 / Math.max(w, h));
+  const width = Math.max(1, Math.round(w * scale));
+  const height = Math.max(1, Math.round(h * scale));
+  let bitmap;
+  try {
+    bitmap = await createImageBitmap(file, scale < 1 ? {resizeWidth: width, resizeHeight: height} : {});
+  } catch {
+    throw new DOMException('Cannot decode image', 'InvalidStateError');
+  }
   const canvas = document.createElement('canvas');
-  // Bound jsQR's pixel buffers for phone photos. Keep smaller QR exports at native size.
-  const scale = Math.min(1, 2048 / Math.max(bitmap.width, bitmap.height));
-  const width = canvas.width = Math.max(1, Math.round(bitmap.width * scale));
-  const height = canvas.height = Math.max(1, Math.round(bitmap.height * scale));
-  const ctx = canvas.getContext('2d');
-  ctx.fillStyle = 'white';
-  ctx.fillRect(0, 0, width, height);
-  ctx.drawImage(bitmap, 0, 0, width, height);
-  bitmap.close();
-  const code = jsQR(ctx.getImageData(0, 0, width, height).data, width, height, {inversionAttempts: 'attemptBoth'});
-  // jsQR returns empty text for undecodable byte chunks. Never import a partial message.
-  if (!code || code.chunks.some(chunk => chunk.bytes?.length && !chunk.text)) return null;
+  let ctx;
+  try {
+    // Respect EXIF rotations and bound the canvas even if resize options were ignored.
+    const rotated = (bitmap.width > bitmap.height) !== (w > h);
+    canvas.width = rotated ? height : width;
+    canvas.height = rotated ? width : height;
+    ctx = canvas.getContext('2d');
+    ctx.fillStyle = 'white';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  } finally {
+    bitmap.close();
+  }
+  const code = await scanPixels(ctx.getImageData(0, 0, canvas.width, canvas.height), 'attemptBoth');
+  if (!code) return null;
+  // jsQR reports ECI without applying it and silently drops undecodable byte text.
+  if (code.chunks.some(chunk => chunk.type === 'eci' && chunk.assignmentNumber !== 26)) {
+    throw new DOMException('Unsupported QR encoding', 'NotSupportedError');
+  }
+  const bytes = new TextEncoder().encode(code.data);
+  if (bytes.length !== code.binaryData.length || bytes.some((byte, i) => byte !== code.binaryData[i])) {
+    throw new DOMException('QR text cannot round-trip as UTF-8', 'NotSupportedError');
+  }
   return code.data;
+}
+
+const maxImportPixels = 50_000_000;
+
+async function imageDimensions(file) {
+  // Sniff the file, not its extension or clipboard MIME type.
+  const head = new DataView(await file.slice(0, 32).arrayBuffer());
+  const tag = (offset, text) => {
+    if (head.byteLength < offset + text.length) return false;
+    for (let i = 0; i < text.length; i++) if (head.getUint8(offset + i) !== text.charCodeAt(i)) return false;
+    return true;
+  };
+  if (head.byteLength >= 24 && tag(0, '\x89PNG\r\n\x1a\n') && head.getUint32(8) === 13 && tag(12, 'IHDR')) {
+    return [head.getUint32(16), head.getUint32(20)];
+  }
+  if (head.byteLength >= 10 && (tag(0, 'GIF87a') || tag(0, 'GIF89a'))) {
+    const w = head.getUint16(6, true), h = head.getUint16(8, true);
+    if (w * h > maxImportPixels) return [w, h];
+    // A decoder can expand the logical screen to fit an outlying first frame.
+    const gif = new DataView(await file.slice(0, 1024 * 1024).arrayBuffer());
+    if (gif.byteLength >= 13) {
+      const packed = gif.getUint8(10);
+      let pos = 13 + (packed & 128 ? 6 << (packed & 7) : 0);
+      while (pos < gif.byteLength && gif.getUint8(pos) === 0x21) {
+        pos += 2;
+        while (pos < gif.byteLength && gif.getUint8(pos)) pos += 1 + gif.getUint8(pos);
+        pos++;
+      }
+      if (pos + 10 <= gif.byteLength && gif.getUint8(pos) === 0x2c) {
+        return [Math.max(w, gif.getUint16(pos + 1, true) + gif.getUint16(pos + 5, true)),
+                Math.max(h, gif.getUint16(pos + 3, true) + gif.getUint16(pos + 7, true))];
+      }
+    }
+  }
+  if (head.byteLength >= 26 && tag(0, 'BM')) {
+    const dib = head.getUint32(14, true);
+    if (dib === 12) return [head.getUint16(18, true), head.getUint16(20, true)];
+    if (dib >= 40) return [head.getUint32(18, true), Math.abs(head.getInt32(22, true))];
+  }
+  if (head.byteLength >= 30 && tag(0, 'RIFF') && tag(8, 'WEBP')) {
+    if (tag(12, 'VP8X')) {
+      const size = offset => 1 + head.getUint16(offset, true) + head.getUint8(offset + 2) * 65536;
+      return [size(24), size(27)];
+    }
+    if (tag(12, 'VP8L') && head.getUint8(20) === 0x2f) {
+      const bits = head.getUint32(21, true);
+      return [(bits & 0x3fff) + 1, ((bits >>> 14) & 0x3fff) + 1];
+    }
+    if (tag(12, 'VP8 ') && tag(23, '\x9d\x01\x2a')) {
+      return [head.getUint16(26, true) & 0x3fff, head.getUint16(28, true) & 0x3fff];
+    }
+  }
+  if (tag(0, '\xff\xd8')) {
+    // Skip length-prefixed EXIF, thumbnails and color profiles, never scan compressed data.
+    const jpeg = new DataView(await file.slice(0, 1024 * 1024).arrayBuffer());
+    let pos = 2;
+    while (pos < jpeg.byteLength && jpeg.getUint8(pos) === 0xff) {
+      while (pos < jpeg.byteLength && jpeg.getUint8(pos) === 0xff) pos++;
+      if (pos + 3 > jpeg.byteLength) break;
+      const marker = jpeg.getUint8(pos++);
+      const length = jpeg.getUint16(pos);
+      if (marker === 0xda || marker === 0xd9 || length < 2 || pos + length > jpeg.byteLength) break;
+      if (marker >= 0xc0 && marker <= 0xc2 && length >= 8) {
+        return [jpeg.getUint16(pos + 5), jpeg.getUint16(pos + 3)];
+      }
+      pos += length;
+    }
+  }
+  throw new DOMException('Invalid or unsupported image header', 'InvalidStateError');
+}
+
+// Local files cannot load a separate worker in Chromium. Yield between offline scans.
+let scanner, scanId = 0;
+const scansInFlight = new Map();
+async function scanPixels(image, inversionAttempts = 'dontInvert') {
+  if (location.protocol === 'file:' || !window.Worker) {
+    await new Promise(resolve => setTimeout(resolve, 0));
+    return jsQR(image.data, image.width, image.height, {inversionAttempts});
+  }
+  if (!scanner) {
+    scanner = new Worker('scan.js?v=1');
+    scanner.onmessage = ({data: {id, code}}) => {
+      scansInFlight.get(id).resolve(code);
+      scansInFlight.delete(id);
+    };
+    scanner.onerror = event => {
+      scanner.terminate();
+      scanner = null;
+      for (const job of scansInFlight.values()) job.reject(new Error(event.message));
+      scansInFlight.clear();
+    };
+  }
+  const id = ++scanId;
+  return new Promise((resolve, reject) => {
+    scanner.postMessage({id, image, inversionAttempts}, [image.data.buffer]);
+    scansInFlight.set(id, {resolve, reject});
+  });
 }
 
 function contrastInk(color, percent) {
@@ -743,25 +867,24 @@ function contrastInk(color, percent) {
   });
 }
 
-function sizeQR(source, width, payload) {
+async function sizeQR(source, width, payload) {
   const resize = width && width !== source.width;
   const output = resize ? document.createElement('canvas') : source;
   if (resize) output.width = output.height = width;
   const ctx = output.getContext('2d', {willReadFrequently: true});
   const side = output.width;
-  function matches() {
-    const pixels = ctx.getImageData(0, 0, side, side);
-    return jsQR(pixels.data, side, side, {inversionAttempts: 'dontInvert'})?.data === payload;
+  async function matches() {
+    return (await scanPixels(ctx.getImageData(0, 0, side, side)))?.data === payload;
   }
-  if (!resize) return matches() ? source : null;
+  if (!resize) return await matches() ? source : null;
   ctx.imageSmoothingQuality = 'high';
   ctx.drawImage(source, 0, 0, side, side);
-  if (matches()) return output;
+  if (await matches()) return output;
   // Shift the sampling grid without cropping or changing the requested dimensions.
   ctx.fillStyle = 'white';
   ctx.fillRect(0, 0, side, side);
   ctx.drawImage(source, 2, 2, side - 4, side - 4);
-  return matches() ? output : null;
+  return await matches() ? output : null;
 }
 
 // Always tint the original, never a previous tint. Preserve antialiased edges.
@@ -841,7 +964,7 @@ function drawCompact(ctx, payload, seed, text, minimum, font) {
   return {n, step, compactSide: side};
 }
 
-function drawQR(canvas, url, seed, text = '', minimum = 0, font = penFont) {
+async function drawQR(canvas, url, seed, text = '', minimum = 0, font = penFont, cancelled = () => false) {
   const ctx = canvas.getContext('2d', {willReadFrequently: true});
   const data = new TextEncoder().encode(url);
   const level = QrCode.Ecc.LOW;
@@ -877,7 +1000,7 @@ function drawQR(canvas, url, seed, text = '', minimum = 0, font = penFont) {
   const proof = 320;
   preview.width = preview.height = proof;
   const small = preview.getContext('2d', {willReadFrequently:true});
-  const scans = (context, w) => jsQR(context.getImageData(0, 0, w, w).data, w, w, {inversionAttempts:'dontInvert'})?.data === url;
+  const scans = async (context, w) => (await scanPixels(context.getImageData(0, 0, w, w)))?.data === url;
   // Thin dots can vanish under the smoothing used to display downscaled PNGs.
   if (dense) small.imageSmoothingQuality = 'high';
   const radii = dense ? [.29, .35, .39] : [.165, .195, .22, n > 49 ? .275 : .245, .29, .315];
@@ -893,7 +1016,8 @@ function drawQR(canvas, url, seed, text = '', minimum = 0, font = penFont) {
       trace(ctx, code, pattern, radius, pixels, step, protectedCells, lettering);
       ctx.resetTransform();
       small.drawImage(canvas, 0, 0, proof, proof);
-      if (scans(small, proof) && scans(ctx, width)) return {figures, lettering, n, step};
+      if (await scans(small, proof) && !cancelled() && await scans(ctx, width)) return {figures, lettering, n, step};
+      if (cancelled()) return false;
     }
   }
   return dense ? drawCompact(ctx, url, seed, text, minimum, font) : false;

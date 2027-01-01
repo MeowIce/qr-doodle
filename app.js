@@ -15,7 +15,10 @@ const error = document.querySelector('#error');
 const qr = document.querySelector('#qr');
 const doodle = document.querySelector('#doodle');
 let frame, inView;
-const master = document.createElement('canvas');
+const zoom = document.querySelector('#zoom');
+const viewer = document.querySelector('#viewer');
+const enlarged = viewer.querySelector('img');
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const inks = document.querySelector('#inks');
 const customInk = document.querySelector('#customInk');
 const contrast = document.querySelector('#contrast');
@@ -30,10 +33,9 @@ const help = document.querySelector('dialog');
 urlInput.defaultValue = 'https://meowsmp.net';
 caption.defaultValue = 'Ghé qua website của tui coi nha ^^';
 let current = '';
-let artworkSeed = null;
-let compactSide = 0;
+let artwork = null;
 let revision = 0;
-let renderedFont = penFont;
+let previewWidth = 0, thumbnailOK = false;
 
 const language = document.querySelector('#language');
 const labels = document.querySelectorAll('[data-en]');
@@ -45,6 +47,9 @@ const messages = {
   chooseImage: ['Chọn ảnh chứa một mã QR để vẽ lại.', 'Choose an image with one QR code to redraw it.'],
   readingImage: ['Đang đọc mã QR trong ảnh…', 'Reading the QR code…'],
   invalidImage: ['Không mở được ảnh. Hãy thử ảnh PNG hoặc JPEG.', 'Couldn’t open this image. Try a PNG or JPEG.'],
+  imageLimit: ['Ảnh vượt 15 MiB hoặc 50 triệu điểm ảnh. Hãy cắt quanh mã QR.', 'Image exceeds 15 MiB or 50 megapixels. Crop it around the QR code.'],
+  encoding: ['Không thể giữ nguyên nội dung mã này. Hãy chọn mã QR dùng UTF-8.', 'Unsupported QR encoding. Choose a QR code with UTF-8 text.'],
+  renderError: ['Không tạo được ảnh. Hãy thử lại hoặc đổi kiểu chữ.', 'Could not create the image. Try again or change the font.'],
   noQR: ['Không đọc được mã QR. Thử cắt ảnh quanh mã và giữ viền trắng.', 'Couldn’t read the QR code. Crop around it and keep the white border.'],
   imageOK: ['Đã quét thử, nội dung khớp với mã gốc.', 'Verified: the new code matches the original.'],
   update: ['Chọn “Tạo mã QR” để cập nhật hình.', 'Select “Create QR code” to update the drawing.'],
@@ -55,7 +60,9 @@ const messages = {
   drawing: ['Mèo đang vẽ…', 'Drawing your QR code…'],
   retry: ['Chưa quét được. Hãy đổi mẫu hoặc rút gọn nội dung.', 'Couldn’t scan the code. Shuffle or shorten the content.'],
   darker: ['Chưa quét được. Hãy chọn màu mực đậm hơn hoặc đổi mẫu.', 'Couldn’t scan the code. Choose darker ink or shuffle.'],
-  fullSize: ['Đã kiểm tra. Quét ảnh PNG ở kích thước gốc.', 'Verified. Scan the PNG at full size.'],
+  previewSmall: ['PNG quét đúng. Bản xem trước khó quét, chạm vào mã để phóng to.', 'PNG verified. The preview is hard to scan. Tap the code to enlarge it.'],
+  thumbnailSmall: ['PNG và bản xem trước quét đúng. Tránh thu nhỏ mã xuống 256 px.', 'PNG and preview verified. Avoid shrinking the code to 256 px.'],
+  compactOK: ['Đã quét đúng mã dài. Chạm vào mã để phóng to.', 'Dense QR verified. Tap the code to enlarge it.'],
   textOK: ['Đã quét thử, đúng văn bản.', 'Verified: the scanned text matches.'],
   linkOK: ['Đã quét thử, đúng liên kết.', 'Verified: the scanned link matches.'],
   paste: ['Hãy nhấn Ctrl+V hoặc chạm giữ ô nhập rồi chọn Dán.', 'Press Ctrl+V or touch and hold the field, then select Paste.']
@@ -66,6 +73,7 @@ function showMessage(el, key, bytes = '') {
   el.dataset.message = key;
   el.dataset.bytes = bytes;
   el.textContent = key ? messages[key][english ? 1 : 0].replace('{bytes}', bytes) : '';
+  if (el === statusLine) document.querySelector('#placeholder').textContent = key === 'drawing' || key === 'readingImage' ? el.textContent : '';
 }
 
 function describeQR() {
@@ -83,7 +91,9 @@ function setLanguage(lang) {
   for (const list of help.querySelectorAll('ol')) list.hidden = list.lang !== lang;
   language.ariaLabel = english ? 'Language' : 'Ngôn ngữ';
   document.querySelector('#help').ariaLabel = document.querySelector('#help span').textContent;
-  help.querySelector('.close').ariaLabel = english ? 'Close' : 'Đóng';
+  help.querySelector('.close').ariaLabel = viewer.querySelector('.close').ariaLabel = english ? 'Close' : 'Đóng';
+  zoom.title = zoom.ariaLabel = english ? 'Enlarge QR code' : 'Phóng to mã QR';
+  viewer.ariaLabel = english ? 'Enlarged QR code' : 'Mã QR phóng to';
   mode.ariaLabel = english ? 'QR code content' : 'Nội dung khi quét mã';
   urlInput.ariaLabel = english ? 'Your link' : 'Liên kết của bạn';
   urlInput.placeholder = english ? 'Paste your link here' : 'Dán liên kết của bạn vào đây';
@@ -150,7 +160,8 @@ function stopDrawing() {
 }
 
 // The animation covers the verified QR; downloads always use the complete canvas.
-function animateDrawing({figures, lettering, n, step}, color) {
+function animateDrawing({figures, lettering, n}, color) {
+  const step = qr.width / (n + 8);
   doodle.hidden = false;
   doodle.width = doodle.height = Math.min(qr.width, Math.ceil(qr.clientWidth * 2));
   const ctx = doodle.getContext('2d');
@@ -193,18 +204,29 @@ function animateDrawing({figures, lettering, n, step}, color) {
   draw(start);
 }
 
-function invalidate() {
+function clearOutput() {
+  revision++;
   clearTimeout(contrastTimer);
-  downloadURL = null;
   stopDrawing();
-  artworkSeed = null;
+  if (viewer.open) viewer.close();
+  enlarged.removeAttribute('src');
+  if (downloadURL) URL.revokeObjectURL(downloadURL);
+  downloadURL = null;
+  qr.style.visibility = 'hidden';
+  qr.width = qr.height = 1;
+  qrDescription = '';
+  describeQR();
+  save.disabled = shuffle.disabled = zoom.disabled = true;
+  statusLine.classList.remove('ok');
+}
+
+function invalidate() {
+  clearOutput();
+  artwork = null;
   current = '';
   count.textContent = `${caption.value.length}/48`;
-  revision++;
-  save.disabled = shuffle.disabled = true;
   showMessage(error, '');
   input.removeAttribute('aria-invalid');
-  statusLine.classList.remove('ok');
   const hasInput = input === imageInput ? imageFile : input.value.trim();
   showMessage(statusLine, hasInput ? 'update' : input === imageInput ? 'chooseImage' : 'empty');
 }
@@ -214,7 +236,59 @@ function selectedInk() {
   return contrastInk(color, contrast.valueAsNumber);
 }
 
-async function generate(payload, previousSeed = null) {
+function previewMatches(source, width, payload) {
+  const proof = document.createElement('canvas');
+  proof.width = proof.height = width;
+  const ctx = proof.getContext('2d');
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(source, 0, 0, width, width);
+  return scanPixels(ctx.getImageData(0, 0, width, width)).then(code => code?.data === payload);
+}
+
+function previewStatus(ok) {
+  statusLine.classList.toggle('ok', ok && thumbnailOK);
+  showMessage(statusLine, !ok ? 'previewSmall' : !thumbnailOK ? 'thumbnailSmall' : artwork.layout.compactSide ? 'compactOK'
+    : input === imageInput ? 'imageOK' : input === textInput ? 'textOK' : 'linkOK');
+}
+
+const displayWidth = () => Math.max(1, Math.round(qr.getBoundingClientRect().width));
+new ResizeObserver(async () => {
+  const width = displayWidth();
+  if (!downloadURL || width === previewWidth) return;
+  const request = revision;
+  previewWidth = width;
+  const ok = width === 256 ? thumbnailOK : await previewMatches(qr, width, current).catch(() => false);
+  if (request === revision && width === previewWidth) previewStatus(ok);
+}).observe(qr);
+
+async function render(payload, previous, request) {
+  const font = penFonts[captionFont.value];
+  const message = caption.value.trim();
+  const cancelled = () => request !== revision;
+  if (message) await document.fonts.load(font, 'Mèo Mướp');
+  if (cancelled()) return;
+  const color = selectedInk();
+  const width = Number(size.value);
+  const seeds = crypto.getRandomValues(new Uint32Array(3));
+  const tinted = color === ink ? null : document.createElement('canvas');
+  let source;
+  for (const seed of previous ? [previous.seed, ...seeds] : seeds) {
+    for (const minimum of [0, .22, .29]) {
+      const reuse = !minimum && seed === previous?.seed && font === previous.font;
+      const base = reuse ? previous.base : (source ??= document.createElement('canvas'));
+      const layout = reuse ? previous.layout : await drawQR(base, payload, seed, message, minimum, font, cancelled);
+      if (cancelled()) return;
+      if (!layout) break;
+      if (tinted) paintInk(base, tinted, color);
+      const output = !layout.compactSide && !tinted && !width ? base : await sizeQR(tinted ?? base, width, payload);
+      if (cancelled()) return;
+      if (output) return {output, color, art: {seed, font, layout, base}};
+      if (!inks.querySelector(':checked') && !width) return;
+    }
+  }
+}
+
+async function generate(payload, previous = null) {
   invalidate();
   const bytes = payload ? new TextEncoder().encode(payload).length : 0;
   if (!payload || (input === textInput && !payload.trim()) || bytes > 1273) {
@@ -224,72 +298,64 @@ async function generate(payload, previousSeed = null) {
     return;
   }
   const request = revision;
+  artwork = previous;
   current = payload;
   showMessage(statusLine, 'drawing');
-  const font = penFonts[captionFont.value];
-  await document.fonts.load(font, 'Mèo Mướp');
-  if (request !== revision) return;
-  const message = caption.value.trim();
-  qrDescription = payload + (message ? ' — ' + message : '');
-  describeQR();
-  const color = selectedInk();
-  let valid = false;
-  const animate = previousSeed === null;
-  let layout;
-  const seeds = previousSeed === null ? crypto.getRandomValues(new Uint32Array(3)) : [previousSeed, ...crypto.getRandomValues(new Uint32Array(3))];
-  attempts: for (const seed of seeds) {
-    for (const minimum of [0, .22, .29]) {
-      if (minimum || seed !== previousSeed || font !== renderedFont) {
-        layout = drawQR(master, payload, seed, message, minimum, font);
-        if (!layout) break;
-        compactSide = layout.compactSide || 0;
-      }
-      if (animate && !compactSide) qr.style.opacity = '0';
-      paintInk(master, qr, color);
-      artworkSeed = seed;
-      renderedFont = font;
-      const output = !compactSide && color === ink && size.value === '0' ? qr : sizeQR(qr, Number(size.value), payload);
-      if (!output) {
-        if (!inks.querySelector(':checked') && size.value === '0') break attempts;
-        continue;
-      }
-      const png = new Image();
-      png.src = output.toDataURL('image/png');
-      await png.decode();
-      if (request !== revision) return;
-      const width = Math.min(output.width, Math.max(320, Math.round(qr.getBoundingClientRect().width), compactSide * 3));
-      const proof = document.createElement('canvas');
-      proof.width = proof.height = width;
-      const ctx = proof.getContext('2d');
-      if (compactSide) ctx.imageSmoothingQuality = 'high';
-      ctx.drawImage(png, 0, 0, width, width);
-      if (jsQR(ctx.getImageData(0, 0, width, width).data, width, width, {inversionAttempts:'dontInvert'})?.data === payload) {
-        downloadURL = png.src;
-        valid = true;
-        break attempts;
-      }
+  let url;
+  try {
+    const result = await render(payload, previous, request);
+    if (request !== revision) return;
+    if (!result) {
+      const adjusted = size.value !== '0' || contrast.value !== '100';
+      showMessage(statusLine, adjusted ? 'adjust' : inks.querySelector(':checked') ? 'retry' : 'darker');
+      shuffle.disabled = false;
+      return;
     }
+    const {output, color, art} = result;
+    const blob = await new Promise(resolve => output.toBlob(resolve, 'image/png'));
+    if (request !== revision) return;
+    if (!blob) throw new Error('PNG encoding failed');
+    const png = new Image();
+    png.src = url = URL.createObjectURL(blob);
+    await png.decode();
+    if (request !== revision) return;
+    const smallOK = await previewMatches(png, 256, payload);
+    if (request !== revision) return;
+    let width, ok;
+    do {
+      width = displayWidth();
+      ok = width === 256 ? smallOK : await previewMatches(png, width, payload);
+      if (request !== revision) return;
+    } while (width !== displayWidth());
+
+    qr.width = qr.height = output.width;
+    qr.getContext('2d').drawImage(png, 0, 0);
+    qrDescription = payload + (caption.value.trim() ? ' — ' + caption.value.trim() : '');
+    describeQR();
+    downloadURL = url;
+    artwork = art;
+    thumbnailOK = smallOK;
+    previewWidth = width;
+    qr.style.visibility = 'visible';
+    save.disabled = shuffle.disabled = zoom.disabled = false;
+    previewStatus(ok);
+    if (!previous && !art.layout.compactSide && !reducedMotion.matches) {
+      const threshold = Math.min(.65, innerHeight * .8 / qr.clientHeight);
+      inView = new IntersectionObserver((entries, observer) => {
+        if (observer !== inView || entries.at(-1).intersectionRatio < threshold) return;
+        stopDrawing();
+        animateDrawing(art.layout, color);
+      }, {threshold});
+      inView.observe(qr);
+    }
+  } catch {
+    if (request !== revision) return;
+    clearOutput();
+    shuffle.disabled = false;
+    showMessage(statusLine, 'renderError');
+  } finally {
+    if (url && url !== downloadURL) URL.revokeObjectURL(url);
   }
-  save.disabled = !valid;
-  if (valid && animate && !compactSide) {
-    // Wait for the preview on narrow screens, then draw this layout only once.
-    const threshold = Math.min(.65, innerHeight * .8 / qr.clientHeight);
-    inView = new IntersectionObserver((entries, observer) => {
-      if (observer !== inView) return;
-      if (entries.at(-1).intersectionRatio < threshold) {
-        qr.style.opacity = '';
-        return;
-      }
-      stopDrawing();
-      animateDrawing(layout, color);
-    }, {threshold});
-    inView.observe(qr);
-  } else stopDrawing();
-  shuffle.disabled = false;
-  statusLine.classList.toggle('ok', valid);
-  const adjusted = size.value !== '0' || contrast.value !== '100';
-  if (!valid) showMessage(statusLine, adjusted ? 'adjust' : inks.querySelector(':checked') ? 'retry' : 'darker');
-  else showMessage(statusLine, bytes > 160 ? 'fullSize' : input === imageInput ? 'imageOK' : input === textInput ? 'textOK' : 'linkOK');
 }
 
 function selectMode() {
@@ -306,9 +372,8 @@ function applyCaptionFont() {
   caption.style.fontWeight = font.match(/^(\d+)/)[1];
 }
 captionFont.onchange = () => {
-  const seed = artworkSeed;
   applyCaptionFont();
-  if (current) generate(current, seed);
+  if (current) generate(current, artwork);
 };
 applyCaptionFont();
 for (const field of [urlInput, textInput, caption]) field.addEventListener('input', invalidate);
@@ -327,13 +392,17 @@ async function createQR() {
   try {
     payload = await readQRImage(file);
   } catch (err) {
-    if (err.name !== 'InvalidStateError' && err.name !== 'EncodingError') throw err;
+    if (request !== revision) return;
+    imageInput.setAttribute('aria-invalid', 'true');
+    showMessage(statusLine, 'chooseImage');
+    showMessage(error, err.name === 'QuotaExceededError' ? 'imageLimit' : err.name === 'NotSupportedError' ? 'encoding' : 'invalidImage');
+    return;
   }
   if (request !== revision) return;
   if (!payload) {
     imageInput.setAttribute('aria-invalid', 'true');
     showMessage(statusLine, 'chooseImage');
-    showMessage(error, payload === undefined ? 'invalidImage' : 'noQR');
+    showMessage(error, 'noQR');
     return;
   }
   return generate(payload);
@@ -390,23 +459,26 @@ inks.onchange = event => {
     if (preset) preset.checked = false;
     customInk.parentElement.title = `${customInk.ariaLabel}: ${customInk.value}`;
   }
-  if (artworkSeed !== null) generate(current, artworkSeed);
+  if (current) generate(current, artwork);
 };
 size.onchange = () => {
-  if (artworkSeed !== null) generate(current, artworkSeed);
+  if (current) generate(current, artwork);
 };
 contrast.oninput = () => {
   contrastValue.value = contrast.value + '%';
-  if (artworkSeed === null) return;
-  stopDrawing();
-  revision++;
-  save.disabled = true;
-  statusLine.classList.remove('ok');
+  if (!current) return;
+  clearOutput();
   showMessage(statusLine, 'drawing');
-  paintInk(master, qr, selectedInk());
-  clearTimeout(contrastTimer);
-  contrastTimer = setTimeout(() => generate(current, artworkSeed), 160);
+  contrastTimer = setTimeout(() => generate(current, artwork), 160);
 };
+reducedMotion.onchange = () => { if (reducedMotion.matches) stopDrawing(); };
+zoom.onclick = () => {
+  stopDrawing();
+  enlarged.src = downloadURL;
+  viewer.showModal();
+};
+viewer.querySelector('.close').onclick = () => viewer.close();
+viewer.onclick = event => { if (event.target === viewer) viewer.close(); };
 save.onclick = () => {
   const download = document.createElement('a');
   download.href = downloadURL;
@@ -415,14 +487,14 @@ save.onclick = () => {
 };
 document.querySelector('#paste').onclick = async () => {
   input.focus();
+  const request = revision;
   try {
-    const field = input;
     const pasted = await navigator.clipboard.readText();
-    if (field !== input) return;
-    field.value = pasted;
+    if (request !== revision) return;
+    input.value = pasted;
     invalidate();
   } catch {
-    showMessage(error, 'paste');
+    if (request === revision) showMessage(error, 'paste');
   }
 };
 document.querySelector('#help').onclick = () => help.showModal();

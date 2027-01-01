@@ -8,4 +8,7 @@ Nhập nội dung rồi nhấn **Tạo mã QR**, hoặc dán ảnh QR bằng **C
 
 Chỉnh màu mực, độ tương phản và kích thước ảnh rồi chọn **Tải PNG**. Với nội dung dài, mèo nằm trong mã QR, còn lời nhắn nằm bên dưới.
 
+Chạm vào mã QR để phóng to. Nếu bản xem trước khó quét, hãy dùng ảnh PNG đã kiểm tra và quét thử trước khi in.
+
+Ảnh nhập: PNG, JPEG, WebP, GIF hoặc BMP, tối đa 15 MiB và 50 triệu điểm ảnh. Mực Mèo chỉ vẽ lại nội dung văn bản giữ nguyên được dưới dạng UTF-8.
 Tác giả: [MeowIce](https://github.com/MeowIce)
