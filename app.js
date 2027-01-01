@@ -9,6 +9,7 @@ let imageFile;
 const mode = document.querySelector('#mode');
 let input = urlInput;
 const caption = document.querySelector('#caption');
+const captionFont = document.querySelector('#captionFont');
 const count = document.querySelector('#count');
 const error = document.querySelector('#error');
 const qr = document.querySelector('#qr');
@@ -31,8 +32,8 @@ caption.defaultValue = 'Ghé qua website của tui coi nha ^^';
 let current = '';
 let artworkSeed = null;
 let compactSide = 0;
-const handwriting = document.fonts.load('520 100px Shantell', 'Mèo Mướp');
 let revision = 0;
+let renderedFont = penFont;
 
 const language = document.querySelector('#language');
 const labels = document.querySelectorAll('[data-en]');
@@ -197,6 +198,7 @@ function invalidate() {
   downloadURL = null;
   stopDrawing();
   artworkSeed = null;
+  current = '';
   count.textContent = `${caption.value.length}/48`;
   revision++;
   save.disabled = shuffle.disabled = true;
@@ -222,10 +224,11 @@ async function generate(payload, previousSeed = null) {
     return;
   }
   const request = revision;
-  showMessage(statusLine, 'drawing');
-  await handwriting;
-  if (request !== revision) return;
   current = payload;
+  showMessage(statusLine, 'drawing');
+  const font = penFonts[captionFont.value];
+  await document.fonts.load(font, 'Mèo Mướp');
+  if (request !== revision) return;
   const message = caption.value.trim();
   qrDescription = payload + (message ? ' — ' + message : '');
   describeQR();
@@ -233,17 +236,18 @@ async function generate(payload, previousSeed = null) {
   let valid = false;
   const animate = previousSeed === null;
   let layout;
-  const seeds = previousSeed === null ? crypto.getRandomValues(new Uint32Array(3)) : [previousSeed];
+  const seeds = previousSeed === null ? crypto.getRandomValues(new Uint32Array(3)) : [previousSeed, ...crypto.getRandomValues(new Uint32Array(3))];
   attempts: for (const seed of seeds) {
     for (const minimum of [0, .22, .29]) {
-      if (previousSeed === null || minimum) {
-        layout = drawQR(master, payload, seed, message, minimum);
-        if (!layout) continue attempts;
+      if (minimum || seed !== previousSeed || font !== renderedFont) {
+        layout = drawQR(master, payload, seed, message, minimum, font);
+        if (!layout) break;
         compactSide = layout.compactSide || 0;
       }
       if (animate && !compactSide) qr.style.opacity = '0';
       paintInk(master, qr, color);
       artworkSeed = seed;
+      renderedFont = font;
       const output = !compactSide && color === ink && size.value === '0' ? qr : sizeQR(qr, Number(size.value), payload);
       if (!output) {
         if (!inks.querySelector(':checked') && size.value === '0') break attempts;
@@ -296,6 +300,17 @@ function selectMode() {
   invalidate();
 }
 mode.onchange = selectMode;
+function applyCaptionFont() {
+  const font = penFonts[captionFont.value];
+  caption.style.fontFamily = `"${captionFont.value}"`;
+  caption.style.fontWeight = font.match(/^(\d+)/)[1];
+}
+captionFont.onchange = () => {
+  const seed = artworkSeed;
+  applyCaptionFont();
+  if (current) generate(current, seed);
+};
+applyCaptionFont();
 for (const field of [urlInput, textInput, caption]) field.addEventListener('input', invalidate);
 async function createQR() {
   if (input !== imageInput) return generate(input === textInput ? input.value : getLink(input.value));

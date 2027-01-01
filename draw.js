@@ -273,11 +273,17 @@ function motifPicker(random) {
   };
 }
 
-const penFont = '520 100px Shantell, sans-serif';
+const penFonts = {
+  'Playpen Sans': '525 100px "Playpen Sans", sans-serif',
+  'Patrick Hand': '400 100px "Patrick Hand", sans-serif',
+  Mali: '600 100px "Mali", sans-serif',
+  Sriracha: '400 100px "Sriracha", sans-serif'
+};
+const penFont = penFonts['Playpen Sans'];
 
-function captionLayout(ctx, text, positions, n, random) {
+function captionLayout(ctx, text, positions, n, random, font = penFont) {
   ctx.save();
-  ctx.font = penFont;
+  ctx.font = font;
   ctx.textAlign = 'left';
   const chars = Array.from(text.normalize().trim().replace(/\s+/g, ' '));
   let top = 0, bottom = 0;
@@ -342,7 +348,7 @@ function captionLayout(ctx, text, positions, n, random) {
   }).reverse();
 }
 
-function sketch(ctx, code, text, seed) {
+function sketch(ctx, code, text, seed, font = penFont) {
   const n = code.size;
   const random = () => ((seed = Math.imul(1664525, seed) + 1013904223 >>> 0) / 4294967296);
   const pick = motifPicker(random);
@@ -363,9 +369,9 @@ function sketch(ctx, code, text, seed) {
 
   if (text.trim()) {
     ctx.save();
-    ctx.font = penFont;
+    ctx.font = font;
     ctx.textAlign = 'left';
-    for (const line of captionLayout(ctx, text, positions, n, random)) {
+    for (const line of captionLayout(ctx, text, positions, n, random, font)) {
       const {x, y, width, height, sx, sy, letters, baseline} = line;
       reserve(x, y, width * sx + .9, height + .7);
       lettering.push(occupied.at(-1));
@@ -787,7 +793,7 @@ function paintInk(source, target, color) {
 }
 
 // Leave the dense grid square and reserve a small gap between alignment marks for the cat.
-function drawCompact(ctx, payload, seed, text, minimum) {
+function drawCompact(ctx, payload, seed, text, minimum, font) {
   const segments = qrcodegen.QrSegment.makeSegments(payload);
   // Prefer medium correction until a larger grid would leave under three pixels per module at 390 px.
   const medium = QrCode.Ecc.MEDIUM;
@@ -824,7 +830,7 @@ function drawCompact(ctx, payload, seed, text, minimum) {
   stamp(ctx, cats[seed % cats.length], x + .5, y + .5, width - .6, 0);
   const mid = side - strip / 2;
   if (text) {
-    ctx.font = `520 ${strip * .51}px Shantell, sans-serif`;
+    ctx.font = font.replace(/100px/, `${strip * .51}px`);
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(text, side / 2, mid, n - 2.2 * strip);
@@ -835,16 +841,17 @@ function drawCompact(ctx, payload, seed, text, minimum) {
   return {n, step, compactSide: side};
 }
 
-function drawQR(canvas, url, seed, text = '', minimum = 0) {
+function drawQR(canvas, url, seed, text = '', minimum = 0, font = penFont) {
   const ctx = canvas.getContext('2d', {willReadFrequently: true});
   const data = new TextEncoder().encode(url);
   const level = QrCode.Ecc.LOW;
   let version = 6;
-  // The sketch needs room for padding. Above version 11 its fine modules get too small on phones.
-  while (QrCode.getNumDataCodewords(version, level) < data.length * 3 + 4) {
-    if (version === 11) return drawCompact(ctx, url, seed, text, minimum);
-    version++;
-  }
+  // At the phone-size grid limit, spend less padding on artwork before switching layouts.
+  const maxSketch = 11;
+  const capacity = QrCode.getNumDataCodewords(maxSketch, level);
+  if (data.length * 2 + 4 > capacity) return drawCompact(ctx, url, seed, text, minimum, font);
+  const dense = data.length * 3 + 4 > capacity;
+  while (version < maxSketch && QrCode.getNumDataCodewords(version, level) < data.length * 3 + 4) version++;
   const base = new SketchCode(version, level, new Array(QrCode.getNumDataCodewords(version, level)).fill(0), seed & 7);
   const n = base.size;
   const step = Math.max(8, Math.ceil(1152 / (n + 8)));
@@ -856,7 +863,7 @@ function drawQR(canvas, url, seed, text = '', minimum = 0) {
   ctx.translate(4, 4);
   ctx.fillStyle = ctx.strokeStyle = ink;
   ctx.lineCap = ctx.lineJoin = 'round';
-  const {lettering, figures} = sketch(ctx, base, text, seed);
+  const {lettering, figures} = sketch(ctx, base, text, seed, font);
   const protectedCells = new Uint8Array(n * n);
   for (const {x, y, w, h, cat} of [...lettering, ...figures]) {
     for (let j = Math.floor(y - h); j < y + h; j++) {
@@ -871,7 +878,9 @@ function drawQR(canvas, url, seed, text = '', minimum = 0) {
   preview.width = preview.height = proof;
   const small = preview.getContext('2d', {willReadFrequently:true});
   const scans = (context, w) => jsQR(context.getImageData(0, 0, w, w).data, w, w, {inversionAttempts:'dontInvert'})?.data === url;
-  const radii = [.165, .195, .22, n > 49 ? .275 : .245, .29, .315];
+  // Thin dots can vanish under the smoothing used to display downscaled PNGs.
+  if (dense) small.imageSmoothingQuality = 'high';
+  const radii = dense ? [.29, .35, .39] : [.165, .195, .22, n > 49 ? .275 : .245, .29, .315];
   // A different QR mask moves conflicting bits without changing the drawing.
   for (let attempt = 0; attempt < 2; attempt++) {
     const pattern = attempt ? new SketchCode(version, level, new Array(QrCode.getNumDataCodewords(version, level)).fill(0), (base.mask + attempt * 3) % 8) : base;
@@ -887,6 +896,6 @@ function drawQR(canvas, url, seed, text = '', minimum = 0) {
       if (scans(small, proof) && scans(ctx, width)) return {figures, lettering, n, step};
     }
   }
-  return false;
+  return dense ? drawCompact(ctx, url, seed, text, minimum, font) : false;
 }
 

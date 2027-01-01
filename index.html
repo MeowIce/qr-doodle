@@ -24,11 +24,11 @@
   <meta name="twitter:image" content="https://meowice.github.io/qr-doodle/muc-meo-preview.png">
   <meta name="twitter:image:alt" content="Mực Mèo — Mèo đen ôm tấm mã QR vẽ tay, quét để mở trang tạo mã.">
   <link rel="icon" href="meo.svg">
-  <link rel="stylesheet" href="style.css?v=qr-scan">
+  <link rel="stylesheet" href="style.css?v=pen-options">
   <script defer src="vendor/qrcodegen.js"></script>
   <script defer src="vendor/jsQR.js?v=align23"></script>
-  <script defer src="draw.js?v=qr-cat"></script>
-  <script defer src="app.js?v=qr-cat"></script>
+  <script defer src="draw.js?v=sketch-fit"></script>
+  <script defer src="app.js?v=pen-options"></script>
 </head>
 <body>
   <header>
@@ -68,11 +68,19 @@
           <button type="button" id="pasteImage" aria-describedby="error"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="2" width="8" height="5" rx="2"/><path d="M8 4H6q-2 0-2 2v14q0 2 2 2h12q2 0 2-2V6q0-2-2-2h-2M9 12h6m-6 4h4"/></svg><span data-en="Paste image">Dán ảnh</span></button>
         </div>
         <p id="error" role="alert"></p>
-        <div class="input caption">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7V4h16v3M12 4v16m-4 0h8"/></svg>
-          <input id="caption" maxlength="48" aria-label="Chữ trên mã QR (không bắt buộc)" placeholder="Lời nhắn trên mã (tùy chọn)" autocomplete="off">
-          <span id="count">0/48</span>
-        </div>
+    <div class="input caption">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7V4h16v3M12 4v16m-4 0h8"/></svg>
+      <input id="caption" maxlength="48" aria-label="Chữ trên mã QR (không bắt buộc)" placeholder="Lời nhắn trên mã (tùy chọn)" autocomplete="off">
+      <span id="count">0/48</span>
+    </div>
+    <label class="caption-font" for="captionFont"><span data-en="Handwriting">Kiểu chữ viết tay</span>
+      <select id="captionFont">
+        <option value="Playpen Sans" selected>Playpen Sans</option>
+        <option value="Patrick Hand">Patrick Hand</option>
+        <option value="Mali">Mali</option>
+        <option value="Sriracha">Sriracha</option>
+      </select>
+    </label>
         <fieldset id="inks">
           <legend data-en="Ink color">Màu mực</legend>
           <label title="Đen"><input type="radio" name="ink" aria-label="Đen" value="#191716" checked></label>
