@@ -878,9 +878,9 @@ async function sizeQR(source, width, payload) {
   ctx.imageSmoothingQuality = 'high';
   ctx.drawImage(source, 0, 0, side, side);
   if (await matches()) return output;
-  // Try both sampling phases without cropping or changing the requested dimensions.
+  // Keep the extra white border proportional to the export resolution.
   ctx.fillStyle = 'white';
-  for (const inset of [1, 2]) {
+  for (let inset = 1; inset <= Math.max(2, side / 512); inset *= 2) {
     ctx.fillRect(0, 0, side, side);
     ctx.drawImage(source, inset, inset, side - 2 * inset, side - 2 * inset);
     if (await matches()) return output;
